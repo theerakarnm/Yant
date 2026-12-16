@@ -1,0 +1,277 @@
+---
+import { copy } from "../content/copy";
+import Ck from "./Ck.astro";
+
+const a6 = copy.act6;
+const badgeClass = ["y-badge y-rise", "y-badge y-b2 y-rise", "y-badge y-b3 y-rise"];
+---
+
+<section id="act6" class="y-a6 y-sec">
+  <svg class="a6-pattern" aria-hidden="true"><rect width="100%" height="100%" fill="url(#yantp)"></rect></svg>
+  <div class="y-wrap a6-in">
+    <div class="a6-head">
+      <p class="m a6-kicker">{a6.kicker}</p>
+      <h2 class="a6-title">{a6.title}</h2>
+    </div>
+
+    <label class="y-drop y-spring y-rise" id="yDrop">
+      <input type="file" accept=".zip,application/zip" class="y-sr" id="yFile" />
+      <div class="a6-state" data-state="empty" role="status">
+        <svg
+          class="a6-upico"
+          width="44"
+          height="44"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke-width="1.5"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true">
+          <path d="M12 16V4"></path>
+          <path d="m7 9 5-5 5 5"></path>
+          <path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"></path>
+        </svg>
+        <span class="a6-droptitle">{a6.drop.emptyTitle}</span>
+        <span class="a6-dropsub">{a6.drop.emptySub}</span>
+      </div>
+    </label>
+
+    <div class="y-spring a6-cta-wrap">
+      <span class="y-glow-r" aria-hidden="true"></span>
+      <button class="y-cta" id="yScan" type="button">{a6.cta}</button>
+    </div>
+
+    <ul class="a6-badges" role="list">
+      {
+        a6.badges.map((badge, i) => (
+          <li class={badgeClass[i]}>
+            <Ck />
+            {badge}
+          </li>
+        ))
+      }
+    </ul>
+  </div>
+</section>
+
+<style>
+  .y-a6 {
+    background: var(--color-white);
+    position: relative;
+    overflow: hidden;
+    scroll-margin-top: var(--layout-header-height);
+  }
+  .a6-pattern {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    color: rgba(11, 27, 58, 0.05);
+  }
+  .a6-in {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 36px;
+    text-align: center;
+  }
+  .a6-kicker {
+    margin: 0 0 8px;
+    font-size: var(--type-act-kicker-size);
+    letter-spacing: var(--type-act-kicker-letter-spacing);
+    color: var(--x-2f5bc4);
+  }
+  .a6-title {
+    margin: 0;
+    font-size: 52px;
+    line-height: 1.35;
+    font-weight: 700;
+    color: var(--color-navy);
+  }
+
+  /* Dropzone + CTA. The island renders these classes, so selectors are global inside .y-a6. */
+  .y-a6 :global(.y-drop) {
+    width: 100%;
+    max-width: 640px;
+    min-height: 240px;
+    border: 2px dashed var(--x-b9c4d6);
+    background: var(--color-white);
+    border-radius: var(--radius-sandbox);
+    padding: 36px 28px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    cursor: pointer;
+    box-shadow: 0 30px 60px -30px rgba(11, 27, 58, 0.25);
+    color: var(--color-navy);
+  }
+  .y-a6 :global(.y-drop[data-over='true']) {
+    border-color: var(--color-laser-blue);
+    background: var(--x-eef4ff);
+  }
+  .y-a6 :global(.a6-state) {
+    display: contents;
+  }
+  .y-a6 :global(.a6-upico) {
+    stroke: var(--color-laser-blue);
+  }
+  .y-a6 :global(.a6-droptitle) {
+    font-size: 22px;
+    font-weight: 600;
+  }
+  .y-a6 :global(.a6-dropsub) {
+    font-size: 16px;
+    color: var(--color-ink-muted);
+  }
+  .y-a6 :global(.a6-selfile) {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    background: var(--x-f3f6fb);
+    border-radius: 16px;
+    padding: 14px 18px;
+    text-align: left;
+  }
+  .y-a6 :global(.a6-zipchip) {
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--x-94600a);
+    background: var(--x-fef3df);
+    border-radius: 8px;
+    padding: 6px 8px;
+  }
+  .y-a6 :global(.a6-fmeta) {
+    display: flex;
+    flex-direction: column;
+  }
+  .y-a6 :global(.a6-fname) {
+    font-size: 16px;
+    font-weight: 600;
+    word-break: break-all;
+  }
+  .y-a6 :global(.a6-fsize) {
+    font-size: 13px;
+    color: var(--color-ink-subtle);
+  }
+  .y-a6 :global(.a6-hint) {
+    font-size: 16px;
+    color: var(--color-ink-muted);
+  }
+  .y-a6 :global(.a6-uname) {
+    font-size: 16px;
+    font-weight: 600;
+    word-break: break-all;
+  }
+  .y-a6 :global(.a6-bar) {
+    width: 100%;
+    max-width: 420px;
+    height: 10px;
+    border-radius: var(--radius-pill);
+    background: var(--x-e3e9f3);
+    overflow: hidden;
+  }
+  .y-a6 :global(.a6-barfill) {
+    height: 100%;
+    background: var(--color-laser-blue);
+    transform-origin: left;
+    transform: scaleX(0);
+    transition: transform 0.25s;
+  }
+  .y-a6 :global(.a6-uptxt) {
+    font-size: 16px;
+    color: var(--color-ink-muted);
+  }
+  .a6-cta-wrap {
+    position: relative;
+    display: inline-block;
+    border-radius: var(--radius-pill);
+    padding: 3px;
+    overflow: hidden;
+    box-shadow: 0 16px 40px -12px rgba(59, 130, 246, 0.55);
+  }
+  .y-cta {
+    position: relative;
+    display: block;
+    border: 0;
+    cursor: pointer;
+    background: var(--color-navy);
+    color: var(--color-white);
+    font-family: inherit;
+    font-size: 20px;
+    font-weight: 600;
+    line-height: 1.5;
+    padding: 20px 36px;
+    border-radius: var(--radius-pill);
+  }
+  .y-cta[aria-disabled='true'] {
+    cursor: default;
+  }
+  .a6-badges {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 12px;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  .y-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 16px;
+    border-radius: var(--radius-pill);
+    background: var(--x-f1f4f9);
+    font-size: 15px;
+    font-weight: 500;
+    color: var(--color-navy);
+  }
+
+  /* Motion (cine badges / spring; cine has no effect on the static base). */
+  :global(.cine) .y-a6 :global(.y-spring) {
+    animation: ySpring linear both;
+    animation-timeline: view();
+    animation-range: entry 0% entry 100%;
+  }
+  @keyframes ySpring {
+    0% {
+      transform: translateY(90px) scale(0.94);
+      opacity: 0.2;
+    }
+    62% {
+      transform: translateY(-12px) scale(1.015);
+      opacity: 1;
+    }
+    80% {
+      transform: translateY(4px);
+    }
+    100% {
+      transform: none;
+      opacity: 1;
+    }
+  }
+  :global(.cine) .y-badge {
+    animation: yRise linear both;
+    animation-timeline: view();
+    animation-range: cover 0% cover 18%;
+  }
+  :global(.cine) .y-b2 {
+    animation-range: cover 6% cover 24%;
+  }
+  :global(.cine) .y-b3 {
+    animation-range: cover 12% cover 30%;
+  }
+  @media (max-width: 760px) {
+    .a6-title {
+      font-size: var(--type-act-title-size-phone);
+    }
+    .y-cta {
+      font-size: 17px;
+      padding: 16px 22px;
+    }
+  }
+</style>
