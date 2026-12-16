@@ -408,6 +408,116 @@ const { pos, stock, xray } = copy.act1;
     border-radius: var(--radius-pill);
     font-size: 14px;
   }
+  /* Motion (cine / lite only; the static base layout stays complete). */
+  .y-w[data-i='0'] {
+    --i: 0;
+  }
+  .y-w[data-i='1'] {
+    --i: 1;
+  }
+  .y-w[data-i='2'] {
+    --i: 2;
+  }
+  .y-w[data-i='3'] {
+    --i: 3;
+  }
+  .y-w[data-i='4'] {
+    --i: 4;
+  }
+  .y-w[data-i='5'] {
+    --i: 5;
+  }
+  .y-w[data-i='6'] {
+    --i: 6;
+  }
+  .y-w[data-i='7'] {
+    --i: 7;
+  }
+  :global(.cine) .y-w,
+  :global(.lite) .y-w {
+    display: inline-block;
+    animation: yJump var(--word-duration) var(--ease-out) both;
+    animation-delay: calc(var(--i) * var(--word-stagger) + 120ms);
+  }
+  @keyframes yJump {
+    from {
+      opacity: 0;
+      transform: translateY(0.55em);
+    }
+  }
+  :global(.cine) .y-subA,
+  :global(.lite) .y-subA {
+    animation: yFade 0.9s 1s both;
+  }
+  @keyframes yFade {
+    from {
+      opacity: 0;
+      transform: translateY(10px);
+    }
+  }
+  :global(.cine) .y-xm,
+  :global(.lite) .y-xm {
+    animation: yXm linear both;
+    animation-timeline: scroll(root);
+    animation-range: 30px 560px;
+  }
+  :global(.cine) .y-xi,
+  :global(.lite) .y-xi {
+    animation: yXi linear both;
+    animation-timeline: scroll(root);
+    animation-range: 30px 560px;
+  }
+  :global(.cine) .y-lw,
+  :global(.lite) .y-lw {
+    animation: yXl linear both;
+    animation-timeline: scroll(root);
+    animation-range: 30px 580px;
+  }
+  :global(.lite) .y-xm,
+  :global(.lite) .y-xi,
+  :global(.lite) .y-lw {
+    animation-range: 10px 420px;
+  }
+  @keyframes yXm {
+    from {
+      transform: translateY(-100%);
+    }
+    to {
+      transform: translateY(0);
+    }
+  }
+  @keyframes yXi {
+    from {
+      transform: translateY(100%);
+    }
+    to {
+      transform: translateY(0);
+    }
+  }
+  @keyframes yXl {
+    0% {
+      transform: translateY(-100%);
+      opacity: 1;
+    }
+    94% {
+      opacity: 1;
+    }
+    100% {
+      transform: translateY(0);
+      opacity: 0;
+    }
+  }
+  :global(.cine) .y-hero {
+    height: calc(min(100vh, 920px) + var(--hero-extra));
+    padding: 0;
+  }
+  :global(.cine) .y-hero-st {
+    position: sticky;
+    top: var(--layout-header-height);
+    height: calc(min(100vh, 920px) - var(--layout-header-height));
+    display: flex;
+    align-items: center;
+  }
   @media (max-width: 760px) {
     .y-hero-grid {
       grid-template-columns: minmax(0, 1fr);
