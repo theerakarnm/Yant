@@ -1,0 +1,57 @@
+---
+import { copy } from "../content/copy";
+import Logo from "./Logo.astro";
+---
+
+<header class="y-hdr">
+  <div class="y-wrap y-hdr-in">
+    <a href={copy.header.logoHref} class="y-hdr-word">
+      <Logo variant="logotype" height={50} alt={copy.header.logoAlt} priority />
+    </a>
+    <a href={copy.header.ctaHref} class="y-pill">{copy.header.cta}</a>
+  </div>
+</header>
+
+<style>
+  .y-hdr {
+    position: sticky;
+    top: 0;
+    z-index: 50;
+    height: var(--layout-header-height);
+    background: rgba(255, 255, 255, 0.88);
+    backdrop-filter: saturate(1.4) blur(14px);
+    -webkit-backdrop-filter: saturate(1.4) blur(14px);
+    border-bottom: 1px solid rgba(11, 27, 58, 0.08);
+  }
+  .y-hdr-in {
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .y-hdr-word {
+    text-decoration: none;
+    color: var(--color-navy);
+    font-size: 18px;
+    display: flex;
+    gap: 10px;
+    align-items: center;
+  }
+  .y-pill {
+    text-decoration: none;
+    background: var(--color-navy);
+    color: var(--color-white);
+    font-weight: 600;
+    font-size: 15px;
+    height: 44px;
+    padding: 0 22px;
+    border-radius: var(--radius-pill);
+    display: inline-flex;
+    align-items: center;
+  }
+  @media (max-width: 760px) {
+    .y-hdr-word {
+      font-size: 16px;
+    }
+  }
+</style>
