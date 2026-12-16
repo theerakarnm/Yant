@@ -6,15 +6,15 @@ Numbers from `bun scripts/lighthouse.ts`; see step 25 of site-spec.md.
 | Metric | Median | Budget (spec 8.7) | Status |
 | --- | --- | --- | --- |
 | Performance | 100 | >= 90 | pass |
-| Accessibility | 96 | >= 95 | pass |
+| Accessibility | 100 | >= 95 | pass |
 | Best Practices | 100 | >= 95 | pass |
 | SEO | 100 | 100 | pass |
-| LCP | 1201 ms | <= 2000 ms | pass |
+| LCP | 1204 ms | <= 2000 ms | pass |
 | CLS | 0.0000 | 0 | pass |
 | TBT | 0 ms | <= 150 ms | pass |
 | HTML (gzip) | 10.4 KB | <= 40 KB | pass |
 | CSS (gzip) | 8.5 KB | <= 25 KB | pass |
-| JS total (gzip) | 15.1 KB | <= 20 KB | pass |
+| JS total (gzip) | 11.4 KB | <= 20 KB | pass |
 | Fonts (woff2) | 181.1 KB | <= 110 KB | miss |
 
 LCP element: H1 (`h1.y-h1`).

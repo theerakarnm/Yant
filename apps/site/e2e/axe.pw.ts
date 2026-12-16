@@ -27,9 +27,14 @@ test.describe("accessibility", () => {
     expect(outline).toContain("solid");
     expect(outline).toContain("2px");
     expect(outline).toContain("rgb(59, 130, 246)");
-    await page.locator("#yFile").scrollIntoViewIfNeeded();
-    await page.locator("#yFile").focus();
-    const ring = await page.evaluate(() => getComputedStyle(document.getElementById("yDrop")!).outlineStyle);
-    expect(ring === "solid" || ring === "auto").toBe(true);
+    await page.locator("#yWlEmail").scrollIntoViewIfNeeded();
+    await page.locator("#yWlEmail").focus();
+    const ring = await page.evaluate(() => {
+      const cs = getComputedStyle(document.getElementById("yWlEmail")!);
+      return `${cs.outlineStyle} ${cs.outlineWidth} ${cs.outlineColor}`;
+    });
+    expect(ring).toContain("solid");
+    expect(ring).toContain("2px");
+    expect(ring).toContain("rgb(59, 130, 246)");
   });
 });
