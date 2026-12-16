@@ -1,0 +1,284 @@
+---
+import { copy } from "../content/copy";
+import Gauge from "./Gauge.astro";
+import Logo from "./Logo.astro";
+
+const a5 = copy.act5;
+---
+
+<section id="act5" class="y-a5 y-sec">
+  <div class="y-pin5">
+    <div class="y-st a5-st">
+      <div class="y-wrap y-a5-grid">
+        <div class="a5-left">
+          <div>
+            <p class="m a5-kicker">{a5.kicker}</p>
+            <h2 class="y-h2">{a5.title}</h2>
+          </div>
+          <div class="m a5-legend">
+            <div class="a5-legrow">
+              <span class="a5-dot a5-dot--red"></span><span class="a5-legtxt a5-legtxt--red">{a5.legend[0]}</span>
+            </div>
+            <div class="a5-legrow">
+              <span class="a5-dot a5-dot--amber"></span><span class="a5-legtxt a5-legtxt--amber">{a5.legend[1]}</span>
+            </div>
+            <div class="a5-legrow">
+              <span class="a5-dot a5-dot--green"></span><span class="a5-legtxt a5-legtxt--green">{a5.legend[2]}</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="y-tilt y-rise a5-tilt">
+          <div class="a5-tiltbar">
+            <span class="a5-sample">{a5.sampleChip}</span>
+            <span class="m a5-exec">{a5.exec}</span>
+          </div>
+          <div class="y-rep a5-rep">
+            <div class="a5-rephead">
+              <span class="a5-reptitle">{a5.reportTitle}</span>
+              <Logo variant="logotype" height={30} alt={a5.logoAlt} />
+            </div>
+            <div class="a5-gaugerow">
+              <Gauge />
+              <div class="a5-score">
+                <span class="m y-gr a5-sc a5-sc--red">{a5.gauge[0]}</span>
+                <span class="m y-ga a5-sc a5-sc--amber">{a5.gauge[1]}</span>
+                <span class="m y-gg a5-sc a5-sc--green">{a5.gauge[2]}</span>
+                <span class="a5-sclabel">{a5.scoreLabel}</span>
+              </div>
+            </div>
+            <div class="a5-risks">
+              <span class="a5-risktitle">{a5.risksTitle}</span>
+              {
+                a5.risks.map((risk) => (
+                  <div class="a5-risk">
+                    <span class:list={['a5-chip', risk.level === 'สูง' ? 'a5-chip--amber' : 'a5-chip--red']}>
+                      {risk.level}
+                    </span>
+                    {risk.text}
+                  </div>
+                ))
+              }
+            </div>
+            <div class="a5-next">
+              <span class="a5-nextlabel">{a5.next.label}</span>{a5.next.text}
+            </div>
+          </div>
+        </div>
+
+        <div class="y-capm y-rise a5-cap">
+          <span class="ck ck--28" aria-hidden="true"></span>
+          <p class="a5-captxt">{a5.caption}</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<style>
+  .y-a5 {
+    background: var(--color-ground-report);
+    color: var(--color-navy);
+  }
+  .y-a5-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 540px minmax(0, 1fr);
+    gap: 40px;
+    align-items: center;
+  }
+  .a5-left {
+    display: flex;
+    flex-direction: column;
+    gap: 28px;
+  }
+  .a5-kicker {
+    margin: 0 0 8px;
+    font-size: var(--type-act-kicker-size);
+    letter-spacing: var(--type-act-kicker-letter-spacing);
+    color: var(--x-2f5bc4);
+  }
+  .y-h2 {
+    margin: 0;
+    font-size: 38px;
+    line-height: 1.4;
+    font-weight: 600;
+  }
+  .a5-legend {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    font-size: 15px;
+  }
+  .a5-legrow {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .a5-dot {
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+  }
+  .a5-dot--red {
+    background: var(--color-alert-red);
+  }
+  .a5-dot--amber {
+    background: var(--color-amber);
+  }
+  .a5-dot--green {
+    background: var(--color-safe-green);
+  }
+  .a5-legtxt {
+    font-weight: 700;
+  }
+  .a5-legtxt--red {
+    color: var(--x-b42328);
+  }
+  .a5-legtxt--amber {
+    color: var(--x-94600a);
+  }
+  .a5-legtxt--green {
+    color: var(--color-safe-green-text);
+  }
+  .y-tilt {
+    transform-origin: 50% 100%;
+  }
+  .a5-tiltbar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 10px;
+  }
+  .a5-sample {
+    font-size: 14px;
+    color: var(--color-ink-subtle);
+    border: 1px solid var(--x-c9d2e2);
+    border-radius: var(--radius-pill);
+    padding: 2px 12px;
+  }
+  .a5-exec {
+    font-size: 13px;
+    color: var(--color-ink-subtle);
+  }
+  .y-rep {
+    background: var(--color-white);
+    border-radius: 16px;
+    padding: 32px;
+    box-shadow: 0 50px 90px -40px rgba(11, 27, 58, 0.45);
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+  }
+  .a5-rephead {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    border-bottom: 1px solid var(--x-e6eaf1);
+    padding-bottom: 14px;
+  }
+  .a5-reptitle {
+    font-size: 20px;
+    font-weight: 700;
+  }
+  .a5-gaugerow {
+    display: flex;
+    align-items: center;
+    gap: 24px;
+    flex-wrap: wrap;
+  }
+  .a5-score {
+    display: grid;
+  }
+  .a5-sc {
+    grid-area: 1 / 1;
+    font-size: 48px;
+    font-weight: 700;
+    line-height: 1.1;
+  }
+  .a5-sc--red {
+    color: var(--color-alert-red-on-light);
+  }
+  .a5-sc--amber {
+    color: var(--x-9a640b);
+  }
+  .a5-sc--green {
+    color: var(--x-1e7a4d);
+  }
+  .a5-sclabel {
+    grid-area: 2 / 1;
+    font-size: 14px;
+    color: var(--color-ink-subtle);
+  }
+  .a5-risks {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .a5-risktitle {
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--color-ink-subtle);
+  }
+  .a5-risk {
+    display: flex;
+    gap: 12px;
+    align-items: flex-start;
+    font-size: 16px;
+    line-height: 1.6;
+  }
+  .a5-chip {
+    flex: none;
+    font-size: 13px;
+    font-weight: 600;
+    border-radius: var(--radius-pill);
+    padding: 1px 10px;
+    margin-top: 2px;
+  }
+  .a5-chip--red {
+    color: var(--x-b42328);
+    background: var(--x-fdecec);
+  }
+  .a5-chip--amber {
+    color: var(--x-94600a);
+    background: var(--x-fef3df);
+  }
+  .a5-next {
+    background: var(--color-navy);
+    color: var(--color-white);
+    border-radius: var(--radius-input);
+    padding: 14px 18px;
+    font-size: 16px;
+    line-height: 1.6;
+  }
+  .a5-nextlabel {
+    color: var(--x-8fb6ff);
+    font-weight: 600;
+  }
+  .a5-cap {
+    background: var(--color-white);
+    border-radius: var(--radius-card);
+    padding: 24px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    box-shadow: 0 20px 40px -24px rgba(11, 27, 58, 0.35);
+  }
+  .a5-captxt {
+    margin: 0;
+    font-size: 21px;
+    line-height: 1.65;
+    font-weight: 500;
+    color: var(--color-navy);
+  }
+  @media (max-width: 760px) {
+    .y-a5-grid {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .y-h2 {
+      font-size: var(--type-act-title-size-phone);
+    }
+    .y-rep {
+      padding: 24px;
+    }
+  }
+</style>
