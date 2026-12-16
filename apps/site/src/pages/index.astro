@@ -1,5 +1,6 @@
 ---
 import Act1Hero from "../components/Act1Hero.astro";
+import Act2Timebomb from "../components/Act2Timebomb.astro";
 import Footer from "../components/Footer.astro";
 import Header from "../components/Header.astro";
 import { copy } from "../content/copy";
@@ -10,5 +11,6 @@ import BaseLayout from "../layouts/BaseLayout.astro";
 <BaseLayout title={copy.meta.title} description={seo.description}>
   <Header slot="header" />
   <Act1Hero />
+  <Act2Timebomb />
   <Footer slot="footer" />
 </BaseLayout>

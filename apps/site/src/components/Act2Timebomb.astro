@@ -1,0 +1,278 @@
+---
+import { copy } from "../content/copy";
+
+type CodeLine = { n: number; text: string; danger?: boolean; dim?: boolean };
+const code1 = copy.act2.code1.lines as CodeLine[];
+const code2 = copy.act2.code2.lines as CodeLine[];
+---
+
+<section id="act2" class="y-sec a2">
+  <div class="y-back" aria-hidden="true">{copy.act2.back}</div>
+  <div class="y-wrap">
+    <p class="m a2-kicker">{copy.act2.kicker}</p>
+    <h2 class="y-h2">{copy.act2.title}</h2>
+    <div class="y-a2-grid">
+      <div class="y-zoom">
+        <div class="y-mid a2-codecol">
+          {
+            [copy.act2.code1, copy.act2.code2].map((code, block) => (
+              <div class="m y-rise a2-code">
+                <div class="a2-file">{code.file}</div>
+                <div class="a2-codebody">
+                  {(block === 0 ? code1 : code2).map((line) => (
+                    <div class:list={['a2-line', line.danger && 'a2-line--flag', line.dim && 'a2-line--dim']}>
+                      <span class:list={['a2-ln', line.danger && 'a2-ln--flag', line.dim && 'a2-ln--dim']}>
+                        {`${line.n}  `}
+                      </span>
+                      <span class={line.danger ? 'a2-line--flagtext' : undefined}>{line.text}</span>
+                      {line.danger && <span class="y-blink a2-blink"></span>}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ))
+          }
+        </div>
+      </div>
+      <ol class="y-front a2-cards" role="list">
+        {
+          copy.act2.cards.map((card) => (
+            <li class="y-jump y-rise a2-card">
+              <svg
+                class="a2-ico"
+                width="28"
+                height="28"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true">
+                <path d="M12 3 2.5 20h19L12 3Z"></path>
+                <path d="M12 10v4"></path>
+                <path d="M12 17h.01"></path>
+              </svg>
+              <div>
+                <div class="m a2-cardnum">{card.num}</div>
+                <p class="y-cardt">{card.text}</p>
+              </div>
+            </li>
+          ))
+        }
+      </ol>
+    </div>
+  </div>
+</section>
+
+<style>
+  .a2 {
+    background: var(--color-graphite);
+    color: var(--x-e8eaf0);
+    position: relative;
+    overflow: hidden;
+  }
+  .y-back {
+    font-size: 200px;
+    line-height: 1.2;
+    font-weight: 700;
+    white-space: nowrap;
+    color: rgba(255, 255, 255, 0.09);
+    margin-bottom: 24px;
+    padding-left: var(--layout-side-padding);
+  }
+  .a2-kicker {
+    margin: 0 0 8px;
+    font-size: var(--type-act-kicker-size);
+    letter-spacing: var(--type-act-kicker-letter-spacing);
+    color: var(--x-ff7a7e);
+  }
+  .y-h2 {
+    margin: 0 0 48px;
+    font-size: var(--type-act-title-size);
+    line-height: var(--type-act-title-line-height);
+    font-weight: var(--type-act-title-weight);
+    color: var(--color-white);
+  }
+  .y-a2-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+    gap: 48px;
+    align-items: start;
+  }
+  .a2-codecol {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+  }
+  .a2-code {
+    background: var(--x-0d0f13);
+    border: 1px solid var(--x-2a2e37);
+    border-radius: 16px;
+    overflow: hidden;
+    font-size: 13px;
+    line-height: 1.9;
+  }
+  .a2-file {
+    padding: 10px 16px;
+    border-bottom: 1px solid var(--x-2a2e37);
+    color: var(--x-8c95a6);
+  }
+  .a2-codebody {
+    padding: 12px 0;
+    white-space: pre;
+    overflow-x: auto;
+    color: var(--x-c7cedb);
+  }
+  .a2-line {
+    padding: 0 16px;
+  }
+  .a2-line--flag {
+    background: rgba(229, 72, 77, 0.18);
+    color: var(--x-ffd0d1);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .a2-line--dim {
+    color: var(--x-7d8799);
+  }
+  .a2-ln {
+    color: var(--x-7a8496);
+  }
+  .a2-ln--flag {
+    color: var(--x-ff7a7e);
+  }
+  .a2-ln--dim {
+    color: var(--x-7a8496);
+  }
+  .a2-blink {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--color-alert-red);
+  }
+  .a2-cards {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+  .a2-card {
+    background: var(--color-graphite-card);
+    border: 1px solid rgba(229, 72, 77, 0.35);
+    border-radius: var(--radius-card);
+    padding: 24px;
+    display: flex;
+    gap: 16px;
+    box-shadow: 0 24px 50px -20px rgba(0, 0, 0, 0.6);
+  }
+  .a2-ico {
+    flex: none;
+    margin-top: 4px;
+    stroke: var(--color-alert-red);
+  }
+  .a2-cardnum {
+    font-size: 12px;
+    color: var(--x-ff7a7e);
+    letter-spacing: 0.1em;
+  }
+  .y-cardt {
+    margin: 4px 0 0;
+    font-size: 22px;
+    line-height: 1.6;
+    font-weight: 500;
+    color: var(--color-white);
+  }
+
+  /* Motion (cine / lite only). */
+  :global(.cine) .y-back,
+  :global(.lite) .y-back {
+    animation: yBack linear both;
+    animation-timeline: view();
+    animation-range: cover 0% cover 100%;
+  }
+  @keyframes yBack {
+    from {
+      transform: translateX(6%);
+    }
+    to {
+      transform: translateX(-40%);
+    }
+  }
+  :global(.cine) .y-zoom {
+    animation: yZoom linear both;
+    animation-timeline: view();
+    animation-range: entry 0% cover 45%;
+  }
+  @keyframes yZoom {
+    from {
+      transform: scale(1.25);
+      opacity: 0.3;
+    }
+    to {
+      transform: none;
+      opacity: 1;
+    }
+  }
+  :global(.cine) .y-mid {
+    animation: yMid linear both;
+    animation-timeline: view();
+    animation-range: cover 0% cover 100%;
+  }
+  @keyframes yMid {
+    from {
+      transform: translateY(80px);
+    }
+    to {
+      transform: translateY(-80px);
+    }
+  }
+  :global(.cine) .y-front {
+    animation: yFront linear both;
+    animation-timeline: view();
+    animation-range: cover 0% cover 100%;
+  }
+  @keyframes yFront {
+    from {
+      transform: translateY(200px);
+    }
+    to {
+      transform: translateY(-200px);
+    }
+  }
+  :global(.cine) .y-jump {
+    animation: yJmp linear both;
+    animation-timeline: view();
+    animation-range: entry 0% entry 80%;
+  }
+  @keyframes yJmp {
+    0% {
+      opacity: 0;
+      transform: translateY(90px) scale(0.94);
+    }
+    70% {
+      opacity: 1;
+      transform: translateY(-8px) scale(1.01);
+    }
+    100% {
+      opacity: 1;
+      transform: none;
+    }
+  }
+  @media (max-width: 760px) {
+    .y-a2-grid {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .y-back {
+      font-size: 88px;
+    }
+    .y-h2 {
+      font-size: var(--type-act-title-size-phone);
+    }
+    .y-cardt {
+      font-size: 19px;
+    }
+  }
+</style>
