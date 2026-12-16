@@ -270,6 +270,110 @@ const a5 = copy.act5;
     font-weight: 500;
     color: var(--color-navy);
   }
+  /* Motion (cine only; the pinned tilt and gauge morph). */
+  :global(.cine) .y-a5 {
+    padding: 0;
+  }
+  :global(.cine) .y-pin5 {
+    height: var(--pin-a5);
+    view-timeline-name: --a5;
+  }
+  :global(.cine) .y-tilt {
+    animation: yTilt linear both;
+    animation-timeline: --a5;
+    animation-range: entry 30% contain 28%;
+  }
+  @keyframes yTilt {
+    from {
+      transform: perspective(1600px) rotateX(58deg) scale(0.74) translateY(60px);
+    }
+    to {
+      transform: none;
+    }
+  }
+  :global(.cine) .y-a5 :global(.y-gr) {
+    animation: yGR linear both;
+    animation-timeline: --a5;
+    animation-range: contain 32% contain 84%;
+  }
+  :global(.cine) .y-a5 :global(.y-ga) {
+    animation: yGA linear both;
+    animation-timeline: --a5;
+    animation-range: contain 32% contain 84%;
+  }
+  :global(.cine) .y-a5 :global(.y-gg) {
+    animation: yGG linear both;
+    animation-timeline: --a5;
+    animation-range: contain 32% contain 84%;
+  }
+  :global(.cine) .y-a5 :global(.y-needle) {
+    animation: yNd linear both;
+    animation-timeline: --a5;
+    animation-range: contain 32% contain 84%;
+  }
+  @keyframes yGR {
+    0%,
+    25% {
+      opacity: 1;
+    }
+    35%,
+    100% {
+      opacity: 0;
+    }
+  }
+  @keyframes yGA {
+    0%,
+    25% {
+      opacity: 0;
+    }
+    35%,
+    62% {
+      opacity: 1;
+    }
+    72%,
+    100% {
+      opacity: 0;
+    }
+  }
+  @keyframes yGG {
+    0%,
+    62% {
+      opacity: 0;
+    }
+    72%,
+    100% {
+      opacity: 1;
+    }
+  }
+  @keyframes yNd {
+    0%,
+    20% {
+      transform: rotate(-21.6deg);
+    }
+    35%,
+    58% {
+      transform: rotate(27deg);
+    }
+    75%,
+    100% {
+      transform: rotate(79.2deg);
+    }
+  }
+  :global(.cine) .y-capm {
+    animation: yCap linear both;
+    animation-timeline: --a5;
+    animation-range: contain 80% contain 92%;
+  }
+  @keyframes yCap {
+    from {
+      opacity: 0;
+      transform: translateY(24px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
   @media (max-width: 760px) {
     .y-a5-grid {
       grid-template-columns: minmax(0, 1fr);
