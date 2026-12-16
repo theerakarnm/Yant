@@ -1,0 +1,435 @@
+---
+import { copy } from "../content/copy";
+import Ck from "./Ck.astro";
+
+let wordIndex = 0;
+const h1Groups = copy.act1.h1.map((group) => group.map((word) => ({ word, i: wordIndex++ })));
+const { pos, stock, xray } = copy.act1;
+---
+
+<section id="top" class="y-hero y-sec">
+  <div class="y-hero-st">
+    <div class="y-wrap y-hero-grid a1-grid">
+      <div class="a1-copy">
+        <h1 class="y-h1">
+          {
+            h1Groups.map((group, gi) => (
+              <>
+                {gi > 0 && ' '}
+                {group.map((w) => (
+                  <span class="y-w" data-i={w.i}>
+                    {w.word}
+                  </span>
+                ))}
+              </>
+            ))
+          }
+        </h1>
+        <p class="y-subl y-subA">
+          {copy.act1.subLead}<span class="a1-alert">{copy.act1.subAlert}</span>
+        </p>
+      </div>
+
+      <div class="a1-visual" aria-hidden="true">
+        <div class="y-posw">
+          <div class="y-pos">
+            <div class="a1-pos-in">
+              <div class="a1-pos-bar">
+                <div class="a1-dots">
+                  <span class="a1-dot"></span><span class="a1-dot"></span>
+                  <span class="m a1-pos-name">{pos.title}</span>
+                </div>
+                <span class="a1-badge"><Ck size={14} />{pos.badge}</span>
+              </div>
+              <div class="a1-pos-body">
+                <div class="a1-items">
+                  {
+                    pos.items.map((item) => (
+                      <div class="a1-item">
+                        <span>{item.name}</span>
+                        <span class="m a1-price">{item.price}</span>
+                      </div>
+                    ))
+                  }
+                  <div class="a1-total">
+                    <span>{pos.totalLabel}</span>
+                    <span class="m">{pos.total}</span>
+                  </div>
+                </div>
+                <div class="a1-btns">
+                  {
+                    pos.buttons.map((label, i) => (
+                      <div class:list={['a1-btn', i === 0 ? 'a1-btn--pay' : 'a1-btn--line']}>
+                        {label}
+                        <Ck />
+                      </div>
+                    ))
+                  }
+                </div>
+              </div>
+            </div>
+            <div class="y-xm">
+              <div class="y-xi a1-xray">
+                <div class="m a1-xray-title">{xray.title}</div>
+                <div class="a1-xray-grid">
+                  <div class="m a1-codebox">
+                    {
+                      xray.left.map((line) => (
+                        <div class:list={['a1-xl', line.indent && 'a1-xl--ind']}>
+                          {line.dot && <span class="y-blink a1-xdot"></span>}
+                          <span class:list={['a1-xtext', line.danger && 'a1-xl--red']}>{line.text}</span>
+                        </div>
+                      ))
+                    }
+                  </div>
+                  <div class="m a1-codebox">
+                    {
+                      xray.right.map((line) => (
+                        <div class="a1-xl">
+                          {line.dot && <span class="y-blink a1-xdot"></span>}
+                          <span class:list={['a1-xtext', line.danger && 'a1-xl--red']}>{line.text}</span>
+                        </div>
+                      ))
+                    }
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="y-lw"><div class="a1-laser"></div></div>
+          </div>
+        </div>
+        <div class="y-stock">
+          <div class="a1-stock-head">
+            <span class="a1-stock-title">{stock.title}</span>
+            <span class="a1-stock-badge"><Ck size={14} />{stock.badge}</span>
+          </div>
+          {
+            stock.rows.map((row) => (
+              <div class="a1-stock-row">
+                <span>{row.name}</span>
+                <span class="m">{row.qty}</span>
+              </div>
+            ))
+          }
+          <div class="a1-stock-btns">
+            {
+              stock.buttons.map((label) => (
+                <span class="a1-stock-btn">
+                  {label}
+                  <Ck />
+                </span>
+              ))
+            }
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<style>
+  .y-hero {
+    background: var(--color-ground-light);
+    padding: 96px 0 120px;
+  }
+  .y-hero-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
+    gap: 64px;
+    align-items: center;
+    width: 100%;
+  }
+  .a1-copy {
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+  }
+  .y-h1 {
+    margin: 0;
+    font-size: var(--type-h1-size);
+    line-height: var(--type-h1-line-height);
+    font-weight: var(--type-h1-weight);
+    color: var(--color-ink);
+    letter-spacing: -0.01em;
+  }
+  .y-subl {
+    margin: 0;
+    font-size: var(--type-sub-line-size);
+    line-height: var(--type-sub-line-line-height);
+    font-weight: var(--type-sub-line-weight);
+    color: var(--color-ink-muted);
+  }
+  .a1-alert {
+    color: var(--color-alert-red-on-light);
+  }
+  .a1-visual {
+    position: relative;
+    padding-bottom: 70px;
+  }
+  .y-posw {
+    margin-left: 40px;
+  }
+  .y-pos {
+    position: relative;
+    height: 400px;
+    border-radius: var(--radius-card);
+    overflow: hidden;
+    background: var(--color-white);
+    border: 1px solid var(--color-line);
+    box-shadow: 0 40px 70px -30px rgba(11, 27, 58, 0.35);
+  }
+  .a1-pos-in {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .a1-pos-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 14px 18px;
+    border-bottom: 1px solid var(--x-eef1f6);
+  }
+  .a1-dots {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+  }
+  .a1-dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: var(--x-e6e9ef);
+  }
+  .a1-pos-name {
+    margin-left: 8px;
+    font-size: 12px;
+    color: var(--x-6b7689);
+  }
+  .a1-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: var(--x-e6f6ee);
+    color: var(--color-safe-green-text);
+    font-size: 12px;
+    font-weight: 600;
+    padding: 4px 10px;
+    border-radius: var(--radius-pill);
+  }
+  .a1-pos-body {
+    flex: 1;
+    display: grid;
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+    gap: 16px;
+    padding: 18px;
+  }
+  .a1-items {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .a1-item {
+    display: flex;
+    justify-content: space-between;
+    padding: 12px 14px;
+    background: var(--x-f5f7fb);
+    border-radius: var(--radius-input);
+    font-size: 15px;
+  }
+  .a1-price {
+    color: var(--color-ink-muted);
+  }
+  .a1-total {
+    display: flex;
+    justify-content: space-between;
+    padding: 12px 14px;
+    font-size: 15px;
+    font-weight: 600;
+  }
+  .a1-btns {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .a1-btn {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 14px;
+    border-radius: var(--radius-pill);
+    font-size: 15px;
+  }
+  .a1-btn--pay {
+    background: var(--color-navy);
+    color: var(--color-white);
+    font-weight: 600;
+  }
+  .a1-btn--line {
+    border: 1px solid var(--x-dde3ec);
+  }
+  .y-xm {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    transform: translateY(-45%);
+  }
+  .y-xi {
+    position: absolute;
+    inset: 0;
+    transform: translateY(45%);
+  }
+  .a1-xray {
+    background-color: var(--x-0a0f1a);
+    background-image: linear-gradient(rgba(59, 130, 246, 0.12) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(59, 130, 246, 0.12) 1px, transparent 1px);
+    background-size: 24px 24px;
+    color: var(--x-a9bedf);
+    padding: 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .a1-xray-title {
+    font-size: 12px;
+    color: var(--x-6f86ab);
+  }
+  .a1-xray-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+    gap: 16px;
+    flex: 1;
+    min-height: 0;
+  }
+  .a1-codebox {
+    border: 1px dashed rgba(59, 130, 246, 0.55);
+    border-radius: var(--radius-input);
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+    min-width: 0;
+    overflow: hidden;
+  }
+  .a1-xl {
+    font-size: 12px;
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    min-width: 0;
+  }
+  .a1-xl--ind {
+    padding-left: 16px;
+  }
+  .a1-xtext {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
+  }
+  .a1-xl--red {
+    color: var(--x-ff8589);
+  }
+  .a1-xdot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--color-alert-red);
+    flex: none;
+  }
+  .y-lw {
+    position: absolute;
+    inset: 0;
+    transform: translateY(-45%);
+    pointer-events: none;
+  }
+  .a1-laser {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 3px;
+    background: linear-gradient(90deg, var(--color-laser-blue), var(--color-alert-red));
+    box-shadow: 0 0 18px 3px rgba(229, 72, 77, 0.5);
+  }
+  .y-stock {
+    position: absolute;
+    left: -10px;
+    bottom: 0;
+    width: 300px;
+    background: var(--color-white);
+    border: 1px solid var(--color-line);
+    border-radius: 18px;
+    box-shadow: 0 30px 50px -24px rgba(11, 27, 58, 0.35);
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .a1-stock-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .a1-stock-title {
+    font-size: 15px;
+    font-weight: 600;
+  }
+  .a1-stock-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: var(--x-e6f6ee);
+    color: var(--color-safe-green-text);
+    font-size: 12px;
+    font-weight: 600;
+    padding: 3px 9px;
+    border-radius: var(--radius-pill);
+  }
+  .a1-stock-row {
+    display: flex;
+    justify-content: space-between;
+    font-size: 14px;
+    color: var(--color-ink-muted);
+  }
+  .a1-stock-btns {
+    display: flex;
+    gap: 8px;
+  }
+  .a1-stock-btn {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 8px;
+    border: 1px solid var(--x-dde3ec);
+    border-radius: var(--radius-pill);
+    font-size: 14px;
+  }
+  @media (max-width: 760px) {
+    .y-hero-grid {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .y-h1 {
+      font-size: var(--type-h1-size-phone);
+    }
+    .y-subl {
+      font-size: var(--type-sub-line-size-phone);
+    }
+    .y-stock {
+      position: relative;
+      left: auto;
+      bottom: auto;
+      margin: 20px 0 0 auto;
+      width: 86%;
+    }
+    .y-posw {
+      margin-left: 0;
+    }
+    .y-pos {
+      height: 360px;
+    }
+  }
+</style>
