@@ -57,29 +57,30 @@ This document replaces it.
 
 **Goal.**
 Ship the approved 6-act scroll film as a production page for Thai SME owners and non-developer founders.
-One conversion: upload a `.zip` for a free code scan.
+One conversion: in smoke mode join the waitlist by email; in live mode open the scan app in a new tab.
 The page must be fully readable with no motion, no JS and on phones, and must be findable and quotable by search engines and AI answer engines.
 
 **In scope.**
 - One route `/` in Thai (`<html lang="th">`) with header, Acts 1-6, footer.
 - 404 page, `robots.txt`, `sitemap`, `llms.txt`, icons, share image, JSON-LD.
-- Dropzone island with three design states, client validation and a pluggable upload client.
-- Cloudflare Workers static-assets deployment (staging and production).
+- Two-mode Act 6: waitlist email form on D1 (smoke) or external app CTA (live).
+- Cloudflare Workers deployment with static assets, an on-demand waitlist API and D1 bindings (staging and production).
 - Tests: unit, Playwright visual and behaviour, structured data, Lighthouse.
 
 **Out of scope.**
 - Pricing, testimonials, FAQ, blog sections (brief forbids them).
   So there is no `FAQPage` markup and no `Review`/`Offer` markup.
 - English version of the page.
-- The scan API, queue, sandbox, report builder (other apps).
+- The scan app, upload endpoint, queue, sandbox and report builder (other apps).
+- Marketing email delivery, verification and unsubscribe flow.
 - Analytics, cookie banner, privacy policy page (OPEN: Q23, Q24).
 - Login or accounts.
 - Any change to Thai copy, colours, layout, motion ranges.
 
 **Boundaries from `AGENTS.md`.**
-- `apps/site` imports no `packages/db`, `packages/queue`, `packages/sandbox`, reads no job or customer data, holds no secrets (rule 9).
+- `apps/site` imports no `packages/db`, `packages/queue`, `packages/sandbox`, reads no job or source-code data and holds no secrets (rule 9).
+- Exception recorded in rule 9: the site Worker may own the waitlist D1 binding and store waitlist email/source submissions.
 - Any call to the API goes through a contract in `packages/contracts` (rule 9).
-  This is why upload option A is a conflict (section 7.3).
 - Marketing claims must match what Basic and Full do (rule 9).
   Several claims do not yet (section 17, Q8-Q13).
 - No real secrets in code or fixtures (rule 8).
@@ -99,7 +100,8 @@ OPEN: Q31 (step 1 adds the minimum root `package.json` with `workspaces` only if
 apps/site/
   package.json                # name "site"; scripts in 13.2
   astro.config.ts             # adapter, integrations, fonts, csp, site, session:false
-  wrangler.jsonc              # name, compatibility_date, assets.not_found_handling, env.staging
+  wrangler.jsonc              # name, compatibility_date, assets, WAITLIST_DB D1 bindings, env.staging
+  migrations/0001_wishlist.sql
   tsconfig.json               # extends astro/tsconfigs/strict; jsx: react-jsx, jsxImportSource: preact
   playwright.config.ts        # testMatch '**/*.pw.ts' (so `bun test` never picks them up)
   .node-version               # 24 (or any >=22.23.4)
@@ -120,11 +122,12 @@ apps/site/
     layouts/
       BaseLayout.astro        # <html lang="th">, head, Font, mode script, #yRoot wrapper, slots
     pages/
-      index.astro             # composes sections
-      404.astro
-      robots.txt.ts           # static endpoint, policy by DEPLOY_ENV (section 9.4)
-      llms.txt.ts             # static endpoint, built from copy.ts + seo.ts
-      llms-full.txt.ts        # optional
+      index.astro             # composes sections (prerender = true)
+      404.astro               # prerender = true
+      api/waitlist.ts         # on-demand POST /api/waitlist (prerender = false)
+      robots.txt.ts           # static endpoint (prerender = true), policy by DEPLOY_ENV (section 9.4)
+      llms.txt.ts             # static endpoint (prerender = true), built from copy.ts + seo.ts
+      llms-full.txt.ts        # static endpoint (prerender = true)
     components/
       Header.astro
       Act1Hero.astro
@@ -133,14 +136,15 @@ apps/site/
       Act4Sandbox.astro
       Act5Report.astro
       Act6Scan.astro
-      Dropzone.tsx            # the island (Preact)
+      Waitlist.tsx            # Act 6 waitlist island (Preact, smoke mode)
       Footer.astro
       SeoHead.astro  JsonLd.astro  Logo.astro  Ck.astro  Odometer.astro  Gauge.astro
     scripts/
       mode-switch.js          # source of the inline head script (imported ?raw)
     lib/
-      upload/                 # types.ts, client.ts (interface), simulated.ts (dev only), live.ts (step 27)
-      seo.ts  jsonld.ts       # pure builders
+      waitlist/handler.ts     # waitlist request validation, D1 writes, rate limit
+      site-mode.ts            # smoke/live mode and PUBLIC_APP_URL validation
+      robots.ts  llms.ts  jsonld.ts  # pure builders
     styles/
       tokens.json             # byte-identical copy of yant-landing/tokens.json (test enforces)
       tokens.extra.json       # the 42 non-token hex literals used by index.html (4.2)
@@ -148,7 +152,8 @@ apps/site/
       base.css                # reset-lite, .y wrapper, .y-wrap, .y-sec, .y-sr, focus ring, [hidden], .ck, rise/blink
   scripts/
     gen-tokens.ts             # tokens*.json -> tokens.css
-    release-check.ts          # placeholder/canonical/simulated-client gate (16, step 26)
+    release-check.ts          # placeholder/null-copy/site-mode/secret gate (16, step 26)
+    lighthouse.ts             # Lighthouse budget baseline
   tests/                      # bun test, no network, no browser
     copy.test.ts  tokens.test.ts  jsonld.test.ts  csp.test.ts  headers.test.ts  robots.test.ts  llms.test.ts
   e2e/                        # Playwright, `*.pw.ts`
@@ -161,8 +166,9 @@ Notes.
 - `.astro` files are not fully covered by Biome yet.
   OPEN: verify Biome's `.astro` support in step 1.
   Template type safety comes from `astro check` (`@astrojs/check@0.9.12`), wired to the root `typecheck`.
-- `deps:check`: `apps/site` may import only `packages/contracts` (for the upload contract, step 27).
+- `deps:check`: `apps/site` may import only `packages/contracts` (for the waitlist contract).
   Add no exceptions.
+- `packages/contracts/src/waitlist.ts` holds the zod waitlist request/response contract.
 
 ---
 
@@ -182,17 +188,16 @@ Props are typed slices of `copy.ts` (so tests can render a section with fixture 
 | `Act3Numbers` (`#act3`) | Kicker, H2, four stat panels, source line | `copy.act3` + `copy.shared.sourceLine` | static | `.y-pin3`, `.y-st`, `.y-vp`, `.y-a3-track`, `.y-a3-p`, `.y-num`, `.y-odo*`, ring | `yTrack`, `yOdo`, `ySlam`, `yPopN`, `yRing` |
 | `Act4Sandbox` (`#act4`) | Pattern, kicker, H2, sandbox frame, beam track, zip, two checkpoints, PDF, delete line | `copy.act4` | static | `.y-pin4`, `.y-pipe`, `.y-steps`, `.y-frame`, `.y-track`, `.y-fill`, `.y-beamw`, `.y-chip*`, `.y-g1/.y-g2`, `.y-pt`, `.y-pdfm`, `.y-delm` | `yDrop`, `yBeam`, `yFill`, `yChip`, `yOn`, `yPdf`, `yGone`, `yFrame`, `yPt`, `yDel` |
 | `Act5Report` (`#act5`) | Kicker, H2, score legend, tilting sample report card with gauge, caption | `copy.act5` | static | `.y-pin5`, `.y-a5-grid`, `.y-tilt`, `.y-rep`, `.y-needle`, gauge arcs | `yTilt`, `yGR`, `yGA`, `yGG`, `yNd`, `yCap` |
-| `Act6Scan` (`#act6`) | Pattern, kicker, H2, `<Dropzone client:visible>`, three trust badges | `copy.act6` | static shell, island child | `.y-spring`, `.y-badge`, `.y-b2`, `.y-b3`; island styles via `:global()` (4.3) | `ySpring`, `yRise` (badges) |
+| `Act6Scan` (`#act6`) | Pattern, kicker, H2, `<Waitlist client:visible>` (smoke) or CTA anchor (live), three trust badges | `copy.act6`, `resolveSiteMode` | static shell, island child | `.y-spring`, `.y-badge`, `.y-b2`, `.y-b3`, `.a6-wait`, `.a6-cta-wrap`; island styles via `:global()` (4.3) | `ySpring`, `yRise` (badges) |
 | `Footer` | White lockup, `ติดต่อเรา` mailto, source line | `copy.footer` + `copy.shared.sourceLine` | static | footer | none |
 
 ### 3.2 Island
 
 | Component | Hydration | Props (JSON-serializable) | Behaviour |
 | --- | --- | --- | --- |
-| `Dropzone.tsx` | `client:visible={{rootMargin:'200px'}}`. `client:visible` is the lightest directive that works: the island sits far below the fold, and `client:idle`/`client:load` would spend bandwidth on first load for nothing. The 200px margin starts hydration before the user reaches it. The header link `#act6` scrolls into view and triggers it. | `copy` (dropzone state strings, CTA label), `maxBytes`, `uploadMode: 'simulated' \| 'live'` | Label-wrapped dropzone plus the CTA button (they share state). Section 7. |
+| `Waitlist.tsx` | `client:visible={{rootMargin:'200px'}}`. `client:visible` is the lightest directive that works: the island sits far below the fold, and `client:idle`/`client:load` would spend bandwidth on first load for nothing. The 200px margin starts hydration before the user reaches it. The header link `#act6` scrolls into view and triggers it. | none (reads `copy.act6.waitlist`) | Email form, progressive source field, honeypot, submit to `POST /api/waitlist`, success/error states. Section 7.2. |
 
-SSR output must equal the first client render (empty state), so hydration causes no shift.
-The label has `min-height:240px` as in the reference.
+SSR output must equal the first client render (idle form), so hydration causes no shift.
 
 ### 3.3 Shared components
 
@@ -383,7 +388,7 @@ The static hero therefore shows the wipe frozen at 55%.
 
 | Scene | Selector | Timeline and range | Effect |
 | --- | --- | --- | --- |
-| Dropzone and CTA wrapper | `.y-spring` (cine) | `view()` `entry 0%` to `entry 100%` | `ySpring`: 0% `translateY(90px) scale(.94)` opacity .2; 62% `translateY(-12px) scale(1.015)` opacity 1; 80% `translateY(4px)`; 100% none opacity 1 |
+| Waitlist card and CTA wrapper | `.y-spring` (cine) | `view()` `entry 0%` to `entry 100%` | `ySpring`: 0% `translateY(90px) scale(.94)` opacity .2; 62% `translateY(-12px) scale(1.015)` opacity 1; 80% `translateY(4px)`; 100% none opacity 1 |
 | Trust badges | `.y-badge` / `.y-b2` / `.y-b3` (cine) | `view()` `cover 0-18%` / `cover 6-24%` / `cover 12-30%` | `yRise` |
 | CTA glow | `.y-glow-r` | time: `ySpin 3.6s linear infinite` | rotates the conic gradient `1turn`. Off under reduced motion. |
 | Blinking red dots | `.y-blink` | time: `yBlink 1.1s steps(2,start) infinite` | `to{opacity:.15}`. Off under reduced motion. |
@@ -401,7 +406,7 @@ Pin heights are fixed lengths from tokens, so layout height is known before any 
 
 - Base CSS (no mode class) is a complete layout.
   Motion rules exist only under `.cine` / `.lite`.
-- No element is hidden by base CSS except decoration: `.y-ga,.y-gg{opacity:0}`, `.y-pt{opacity:0}`, and the `[hidden]` dropzone states.
+- No element is hidden by base CSS except decoration: `.y-ga,.y-gg{opacity:0}`, `.y-pt{opacity:0}`, and the conditionally hidden source field before an email is entered.
 - Static values to preserve: gauge shows the red `38/100` state with the needle at `-21.6deg`; stats show final numbers (odometer wheels already translated by `--d`); ring is drawn at 63%; zip, both checkpoints with chips, PDF and delete line are visible; beam at `translateX(100%)`; X-ray frozen at 55%.
 - Brief rule: key copy is never hidden behind an unfinished animation.
   Known exceptions in the approved design, kept as is (OPEN: Q29): tool chips (Act 4) at 0 until progress 30%, Act 5 caption at 0 until 80%, Act 3 stat panels offscreen on the horizontal track.
@@ -453,90 +458,118 @@ Reduced motion (`prefers-reduced-motion: reduce`):
 - No mode class, so no word jump, wipe, pin, counters, particles, parallax.
 - `@media (prefers-reduced-motion: reduce){.y-glow-r,.y-blink{animation:none}}` (from the reference).
 - Layout is the static base layout at every width.
-- The dropzone progress bar keeps its `transition: transform .25s` (it is state feedback, not decoration).
   OPEN: Q30 (confirm; trivial to remove).
 
 ---
 
-## 7. Dropzone and CTA behaviour
+## 7. CTA modes, waitlist and D1
 
-### 7.1 States (from the reference, `data-state`)
+Revision 2 (2026-12-16).
+This section replaces the dropzone and upload-API draft.
+Act 6 has exactly two build-time modes, selected by `PUBLIC_SITE_MODE`.
 
-| State | Shows (exact copy keys in Appendix A) | Enter when |
-| --- | --- | --- |
-| `empty` | Upload icon, `act6.drop.emptyTitle`, `act6.drop.emptySub` | initial; after a rejected file |
-| `selected` | `ZIP` chip, file name (`word-break:break-all`, mono), size, green check, `act6.drop.selectedHint` | valid file chosen or dropped |
-| `uploading` | file name, progress bar (`transform: scaleX(pct/100)`, `transition: .25s`), `act6.drop.uploading` + `N%` | CTA pressed with a file |
-
-Design interactions to keep.
-- Accept `.zip` only: `accept=".zip,application/zip"` on the input, extension check on drop.
-- Drag over: border `--color-laser-blue`, background `--x-eef4ff`.
-  Implement with `data-over="true"` and CSS, not inline style.
-- CTA with no file opens the picker.
-  CTA with a file starts the upload.
-  Ignore presses while uploading.
-- Header link `สแกนฟรี` scrolls to `#act6` (`scroll-margin-top:64px`).
-- File size format: `>= 1048576` bytes gives `x.y MB` (one decimal), else `max(1, round(b/1024)) KB`.
-- Input is disabled during upload.
-
-### 7.2 Production gaps (the design stops at a simulated progress bar)
-
-HANDOFF section 5: "an upload that only shows a progress bar is not acceptable for production" and "ask before inventing" a success or error state.
-So the island is built as a state machine with two extra reserved states that have no copy yet:
-
-| State | Copy | Status |
-| --- | --- | --- |
-| `error` (network, server reject, too large, wrong type, timeout) | OPEN: Q15 | reserved. Until copy exists the release gate blocks launch. |
-| `success` (file accepted, what happens next, how the report arrives) | OPEN: Q15 | reserved. Same. |
-
-Implementation rules.
-- Client validation (UX only, never trusted): extension `.zip` (case-insensitive), MIME `application/zip`, `application/x-zip-compressed` or empty (Windows), size `<= maxBytes` (OPEN: Q14; the web app screen reportedly says 50 MB, unconfirmed), non-empty file, first file only.
-- A rejected file today (reference) is ignored silently.
-  That is an accessibility failure.
-  It maps to the `error` state (copy OPEN).
-- Reset `input.value = ''` after reading so choosing the same file again fires `change`.
-- Fix drag flicker: do not clear `data-over` when `dragleave` fires for a child; compare `relatedTarget` or keep a counter.
-- Upload goes through `UploadClient` (`lib/upload/client.ts`): `start(file, { onProgress, signal }) => Promise<UploadResult>`.
-  Real progress needs `XMLHttpRequest` (`upload.onprogress`).
-  `fetch` has no upload progress.
-- `SimulatedClient` is the reference's fake timer.
-  It is allowed only when `import.meta.env.DEV` or `uploadMode === 'simulated'`.
-  `release-check.ts` fails a production build if `simulated` is reachable.
-- Accessibility: wrap state text in `role="status"` (polite).
-  Progress bar has `role="progressbar"` with `aria-valuenow`.
-  The label's visible text names the control.
-  The CTA gets `aria-disabled="true"` while uploading.
-- Never log file names or contents (rule 4).
-  Errors carry a stable `code` from `packages/contracts/errors.ts`; user-facing text lives in `copy.ts`.
-- No-JS: the SSR markup is the empty state.
-  Without JS nothing uploads.
-  OPEN: Q16 (no-JS fallback form, probably not worth it).
-- Consent and delivery are missing in the design: there is no contact field (how does the user receive the "Simple Report ใน 24 ชม."?), no consent text for uploading source code, no privacy link.
-  OPEN: Q17, Q24.
-
-### 7.3 Upload API: options (OPEN: Q14)
-
-The design does not define endpoint, size limit, auth, storage or response.
-Server side validation is mandatory in every option, never only the client.
-
-| | A. Worker route in this site (`POST /api/upload`, `prerender=false`, R2 binding) | B. R2 presigned PUT (Worker mints URL, browser uploads to R2) | C. Separate API service (`apps/api`, Bun + Hono per README; site calls it via a `packages/contracts` schema) |
+| Mode | Value | Act 6 renders | Required env |
 | --- | --- | --- | --- |
-| Where it runs | Same Cloudflare Worker as the page | Worker route plus R2 | Existing API process, own origin (for example `api.<domain>`) |
-| Fits `AGENTS.md` rule 9 (site holds no secrets, touches no customer data) | No. The site Worker would handle customer source. Needs a human decision. | No. The Worker holds R2 S3 credentials and signs URLs. | Yes. Site stays static. |
-| Size limit | Request body limit by zone plan: 100 MB Free and Pro, 200 MB Business (Workers limits docs). Stream to R2 with a known length. | Single PUT up to 5 GiB; multipart beyond. | API-defined. |
-| Size enforcement | Server counts streamed bytes, rejects over cap (do not trust `Content-Length`). | Presigned URLs support GET, HEAD, PUT, DELETE only. No presigned POST, so no size policy. Cap must be checked after upload by the consumer. | Server counts streamed bytes. |
-| Type validation | Extension, `Content-Type` allowlist, magic bytes `PK\x03\x04` (reject empty archive `PK\x05\x06`). Never unzip at the edge. | Content-Type can be signed. Magic bytes only after upload. | Same as A, in one place with the job pipeline. |
-| Progress | XHR, real | XHR, real | XHR, real |
-| CORS and CSP | Same origin. `connect-src 'self'` | Bucket CORS rule and `connect-src https://<ACCOUNT_ID>.r2.cloudflarestorage.com` (presigned URLs do not work on custom domains) | CORS on API, `connect-src https://<api-origin>` |
-| Abuse control | Workers Rate Limiting binding or WAF rate rule, optional Turnstile | same | same, at the API |
-| `_headers` applies? | No. `_headers` does not apply to Worker-generated responses; set headers in code. | Yes for the page | Yes for the page |
-| Trade-off | Simplest deploy, widest blast radius on the marketing site | No body through the Worker, but secrets on the site and a second "complete" call to create the job | Cleanest boundary, one validation point, needs a public API with rate limits |
+| `smoke` (default) | unset or `smoke` | Waitlist email form (Preact island) | none at build; `WAITLIST_DB` D1 binding at runtime |
+| `live` | `live` | One CTA anchor to the app | `PUBLIC_APP_URL` |
 
-Leaning (not a decision): C, because it matches `README.md` architecture and rule 9.
-Contract fields to decide with C: method and path, multipart or raw body, auth (anonymous plus Turnstile? email? none), size cap, response (job id), error `code` list, how the report is delivered (Q17), retention and deletion of the uploaded archive (the page promises immediate deletion; storage lifecycle rules are only a backstop).
-Security requirements for any option: no secrets in client code, random server-side object key (never the user file name), zip bomb limits handled inside the sandbox (entry count, expanded size), customer code never logged, strict CORS (exact origin, no credentials), HTTPS only.
+Decisions taken with the owner.
+- Q14 and Q40 are closed: the landing page does not receive `.zip` files.
+  There is no dropzone, no upload progress and no source-code API on this site.
+- Q15 is closed by the waitlist copy in 7.2.
+- Q16 stays open: the waitlist form needs JS to submit (see 7.5).
+- Q17 stays open for the app: the landing page no longer collects a report delivery address.
+- Q24 stays open: there is no consent checkbox or privacy link yet.
 
----
+### 7.1 Live mode
+
+- `PUBLIC_SITE_MODE=live` renders a single CTA anchor in Act 6 instead of the dropzone.
+  The anchor is `<a class="y-cta" href={appUrl} target="_blank" rel="noopener noreferrer">`.
+  The label is `copy.act6.cta`.
+- No file picker and no upload.
+  The user opens the app in a new tab and selects the `.zip` there.
+- Build validation (`src/lib/site-mode.ts`): the build fails if `PUBLIC_APP_URL` is missing, invalid or not `https`.
+  `http://localhost` and `http://127.0.0.1` are allowed for local development.
+- The CTA keeps the rotating glow ring (`.y-glow-r`) and the `ySpring` entrance.
+- OPEN: Q44 (the production app URL, supplied as `PUBLIC_APP_URL`).
+
+### 7.2 Smoke mode (waitlist)
+
+- Smoke is the default until launch.
+  Act 6 renders `<Waitlist client:visible={{ rootMargin: "200px" }} />` instead of the dropzone card.
+  The three trust badges stay.
+- Fields:
+  - `email`: required, `type="email"`, `autocomplete="email"`, max 254 characters.
+    The server trims and lower-cases it.
+  - `รู้จักเราจากไหน` (`source`): optional text input, max 200 characters.
+    It is revealed after the email field looks valid.
+    Stored as `null` when empty.
+  - `website` honeypot: visually hidden (`.y-sr`), `tabIndex=-1`, `aria-hidden="true"`, `autocomplete="off"`.
+- Submit posts JSON to same-origin `POST /api/waitlist`:
+  `{ "email": string, "source"?: string, "website"?: string }`.
+- States:
+  - `idle`: form visible. Source field hidden until the email looks valid.
+  - `submitting`: button disabled, label `act6.waitlist.submitting`.
+  - `success`: the card is replaced by `role="status"` with `act6.waitlist.success`.
+  - `error`: `role="alert"` with one of `act6.waitlist.invalidEmail`, `rateLimited` or `error`.
+- Copy keys are DRAFT: `act6.waitlist.*` (emailLabel, emailPlaceholder, sourceLabel, sourcePlaceholder, submit, submitting, success, error, invalidEmail, rateLimited).
+  OPEN: Q45 (owner approves or replaces the Thai waitlist copy).
+- No-JS: the SSR form is present but a native submit posts `application/x-www-form-urlencoded`, which the API rejects with 415.
+  OPEN: Q16.
+- Accessibility: visible labels, focus ring on inputs via `.y input:focus-visible`, `aria-describedby` on the email input for errors, status and alert live regions.
+- Do not log email or source values anywhere.
+
+### 7.3 Waitlist API and contract
+
+- Contract: `packages/contracts/src/waitlist.ts` (zod schemas, request normalization, response union, error codes).
+  `apps/site` imports it via the allowed `packages/contracts` seam (AGENTS.md rule 9).
+- Route: `src/pages/api/waitlist.ts`, `export const prerender = false`.
+  It passes the Cloudflare binding from `cloudflare:workers` to the handler.
+- Handler: `src/lib/waitlist/handler.ts`, `handleWaitlistRequest(request, env, now?)`.
+  - Non-POST: 405 `METHOD_NOT_ALLOWED` with `Allow: POST`.
+  - Content-Type must be `application/json`: 415 `INVALID_REQUEST`.
+  - Body over 4096 bytes: 413 `INVALID_REQUEST` (checked from `Content-Length` and actual bytes).
+  - Malformed JSON or schema failure: 400 `INVALID_REQUEST`.
+  - Honeypot `website` non-empty: 200 `{ ok: true }`, nothing stored, no rate-limit hit.
+  - Email fails zod email validation: 400 `INVALID_EMAIL`.
+  - Source over 200 characters: 400 `INVALID_SOURCE`.
+  - Missing D1 binding: 500 `SERVER_ERROR`.
+  - Rate limit: 10 attempts per 10 minutes per hashed IP (`cf-connecting-ip`, SHA-256 with a fixed prefix).
+    Over limit: 429 `RATE_LIMITED`.
+  - Insert/upsert `wishlist`: new email inserts; duplicate returns 200 and updates `source` only when a non-empty source is supplied.
+  - Unexpected DB errors: 500 `SERVER_ERROR`, no detail and no email in the response.
+  - All responses set `content-type: application/json; charset=utf-8`, `cache-control: no-store`, `x-content-type-options: nosniff`.
+- Client keeps its own response shape check and does not import zod, so the island bundle stays small and CSP `script-src` needs no `eval` (zod v4 uses runtime code generation).
+
+### 7.4 D1 database and migration
+
+- New dedicated D1 databases were created for this site:
+  - production `yant-wishlist` (binding `WAITLIST_DB`),
+  - staging `yant-wishlist-staging` (binding `WAITLIST_DB` under `env.staging`).
+  The existing `ynw-marketing` wishlist table was inspected and not reused: it belongs to another brand and has its own consent and confirmation flow.
+- Migration `apps/site/migrations/0001_wishlist.sql`:
+
+| Table | Columns |
+| --- | --- |
+| `wishlist` | `id INTEGER PRIMARY KEY AUTOINCREMENT`, `email TEXT NOT NULL UNIQUE`, `source TEXT`, `created_at TEXT NOT NULL` (ISO 8601) |
+| `waitlist_rate_limits` | `key TEXT PRIMARY KEY` (hashed IP), `count INTEGER NOT NULL`, `window_start INTEGER NOT NULL` (epoch ms) |
+
+- Index: `idx_wishlist_created_at` on `wishlist(created_at)`.
+- Migration commands: `bun run db:migrate:local`, `db:migrate:remote` (production), `db:migrate:staging`.
+- Local `astro dev` uses local D1 state under `.wrangler/state`; run `bun run db:migrate:local` once before the first dev session.
+  With `--host 127.0.0.1`, `astro dev` serves the API route on workerd.
+- Production Worker config is the generated `dist/server/wrangler.json`; deploy with `-c dist/server/wrangler.json`.
+  Staging is built with `CLOUDFLARE_ENV=staging` so the generated config uses the staging database.
+
+### 7.5 Boundaries and remaining risks
+
+- `apps/site` now handles waitlist email/source data in D1.
+  This is an explicit, limited exception to AGENTS.md rule 9 recorded there; source code and job data still never touch the site Worker.
+- Abuse protection is a honeypot, strict JSON validation, size limit and D1 rate limit.
+  Turnstile was not added (no keys; would widen CSP).
+- No email verification or unsubscribe flow yet.
+  If the list is used for marketing, add consent, privacy link and unsubscribe before sending (Q24).
+- The smoke form does not work without JS (Q16).
 
 ## 8. SEO
 
@@ -792,13 +825,13 @@ Facts that shape the choice (sources in Appendix B).
 
 | Area | Requirement |
 | --- | --- |
-| Focus | `a:focus-visible, button:focus-visible, .y-drop:focus-within { outline: 2px solid var(--color-laser-blue); outline-offset: 3px }` (reference). `#3B82F6` contrast is 3.7 on white, 4.6 on navy, 4.9 on graphite, so it passes the 3:1 non-text minimum on every ground. Never `outline:none` without a replacement. |
-| Labels | Header link: image alt `YANT Project`. Pill link text `สแกนฟรี`. File input is inside a `<label>` and visually hidden (`.y-sr`), focus ring shows on the label. CTA is a real `<button type="button">`. |
+| Focus | `a:focus-visible, button:focus-visible, input:focus-visible { outline: 2px solid var(--color-laser-blue); outline-offset: 3px }`. `#3B82F6` contrast is 3.7 on white, 4.6 on navy, 4.9 on graphite, so it passes the 3:1 non-text minimum on every ground. Never `outline:none` without a replacement. |
+| Labels | Header link: image alt `YANT Project`. Pill link text `สแกนฟรี`. Waitlist email and source inputs have visible `<label for>`. Submit is a real `<button type="submit">`. Live CTA is an `<a>`. |
 | Decoration | All SVG icons, patterns, mockups, particles, glow, gauge are `aria-hidden="true"`. The gauge numbers `38/100`, `65/100`, `94/100` are real text (legend), the arcs are decoration. |
 | Odometer | `<span class="y-sr">5,600</span>` plus `aria-hidden` wheels (reference). Keep. |
 | Contrast | All text pairs in the reference meet 4.5:1 on their static ground (computed on 2026-12-16 for 37 pairs; the lowest are `#E5484D` stat text on `#111318` at 4.75 and `#94600A` on `#EEF2F8` at 4.75). Decorative text (`rgba(255,255,255,.09)` Act 2 back text, code line numbers, POS mono grey `#6B7689`) is exempt and `aria-hidden`. Playwright axe test enforces it. |
 | Motion | Reduced motion gives the static layout. No flashing: the blink dots are 1.1s steps and are disabled under reduced motion. Nothing flashes more than 3 times per second. |
-| Keyboard | Tab order: logo link, pill link, then (hydrated) file input, CTA, `ติดต่อเรา`. Enter and Space on the focused input opens the picker. Space/Enter on the CTA acts as click. |
+| Keyboard | Tab order: logo link, pill link, then (hydrated) email input, revealed source input, submit, `ติดต่อเรา`. Space/Enter on submit sends the form. |
 | Live regions | Dropzone state text in `role="status"`. Progress bar `role="progressbar"`. |
 | Language | `lang="th"` on `<html>`. English tool names inside Thai text need no extra `lang` (Latin script). |
 | Zoom and reflow | No `maximum-scale`. At 200% zoom and 320px width nothing is clipped (the pinned stages are off below 760px). |
@@ -850,8 +883,8 @@ No `favicon.svg` until a vector exists.
 - Bracketed placeholders stay: `[63%]`, `[ของผู้ใช้ Vibe Coding ไม่ใช่นักพัฒนา จึงมองไม่เห็นภัยเงียบเหล่านี้]`, `[SOURCE FOR 63%]`, `mailto:[YOUR-EMAIL]`.
 - New text (SEO description, `og:image:alt`, `llms.txt` English, service name) lives in `seo.ts`, marked `DRAFT:`.
   It is not page copy, so the "exists in index.html" test does not apply to it.
-- Strings that exist in the code but not in the reference (the 404 page, dropzone error and success, upload failure) are OPEN (Q15, Q41).
-  Their keys exist in `copy.ts` with value `null` so TypeScript forces a decision.
+- Strings that exist in the code but not in the reference: waitlist form labels, submit, success and error messages are DRAFT in `copy.ts` (Q45).
+  `notFound.title` is still `null` and blocks release (Q41).
   The release gate fails on `null`.
 - The H1 is stored as groups of words (spaces between groups, none inside): `[["สร้าง","ระบบ","ด้วย"],["AI"],["เสร็จ","ใน"],["3"],["วัน..."]]`.
   Each word gets `--i` 0 to 7 in order (`data-i`).
@@ -888,8 +921,10 @@ Docs relied on: Astro Cloudflare adapter and deploy guides, Cloudflare Workers A
   Build once per environment: `CLOUDFLARE_ENV=staging astro build && wrangler deploy`.
   The probe did not test `env.staging`.
   Step 21 verifies it.
-- A Worker route, if upload option A is chosen, adds `main: "@astrojs/cloudflare/entrypoints/server"` (adapter docs for Astro 6+) and `export const prerender = false` on that route only.
-  Then `_headers` no longer covers it: set security headers in code.
+- `output: 'server'` with `prerender = true` on pages and static endpoints; `src/pages/api/waitlist.ts` is the only on-demand route (`prerender = false`).
+  The adapter generates `dist/server/wrangler.json` with `main: "entry.mjs"`, `assets.directory: "../client"` and the D1 binding.
+  Deploy with `wrangler deploy -c dist/server/wrangler.json`; build staging with `CLOUDFLARE_ENV=staging` so the generated config has the staging name and database.
+  `_headers` still covers static assets; the API handler sets its own headers.
 
 ### 13.2 Commands (Bun)
 
@@ -902,8 +937,11 @@ Docs relied on: Astro Cloudflare adapter and deploy guides, Cloudflare Workers A
 "test": "bun test",
 "test:e2e": "playwright test",
 "release:check": "bun scripts/release-check.ts",
-"deploy:staging": "CLOUDFLARE_ENV=staging DEPLOY_ENV=staging SITE_URL=$STAGING_URL astro build && wrangler deploy",
-"deploy:prod": "DEPLOY_ENV=production SITE_URL=$PROD_URL bun run release:check && astro build && wrangler deploy"
+"deploy:staging": "CLOUDFLARE_ENV=staging DEPLOY_ENV=staging SITE_URL=$STAGING_URL PUBLIC_SITE_MODE=${PUBLIC_SITE_MODE:-smoke} astro build && wrangler deploy -c dist/server/wrangler.json",
+"deploy:prod": "DEPLOY_ENV=production SITE_URL=$PROD_URL PUBLIC_SITE_MODE=${PUBLIC_SITE_MODE:-smoke} astro build && DEPLOY_ENV=production SITE_URL=$PROD_URL PUBLIC_SITE_MODE=${PUBLIC_SITE_MODE:-smoke} bun run release:check && wrangler deploy -c dist/server/wrangler.json",
+"db:migrate:local": "wrangler d1 migrations apply WAITLIST_DB --local",
+"db:migrate:remote": "wrangler d1 migrations apply WAITLIST_DB --remote",
+"db:migrate:staging": "wrangler d1 migrations apply WAITLIST_DB --env staging --remote"
 ```
 
 From the repo root: `bun install`, `bun --filter site dev`, `bun --filter site build`, `bun --filter site test`.
@@ -919,7 +957,8 @@ Verified on 2026-12-16: `astro 7.5.2`, `@astrojs/cloudflare 14.4.11`, `wrangler 
 | URL | `*.workers.dev` (OPEN: Q38, account subdomain) | custom domain (OPEN: Q19) |
 | `DEPLOY_ENV` | `staging` | `production` |
 | Indexing | `robots.txt` `Disallow: /`, `<meta name="robots" content="noindex,nofollow">`, no `llms.txt` content | per section 8 and 9 |
-| Upload client | `simulated` allowed | `live` only (gate) |
+| Site mode | `smoke` default (or `live` with `PUBLIC_APP_URL`) | `smoke` or `live` explicitly |
+| D1 | `yant-wishlist-staging` | `yant-wishlist` |
 | Deploy trigger | every merge to the main branch (and manual) | manual promote after the acceptance checklist (section 14) |
 | After the domain is live | n/a | set `workers_dev:false` so the site has one URL (avoids duplicate content) |
 
@@ -975,9 +1014,10 @@ security: { csp: {
 
 - Astro adds `script-src 'self' <hashes>` and `style-src 'self' <hashes>` for its bundled scripts, the island runtime and the font `<style>` blocks (probe output confirmed).
   Fonts are served from `'self'`, so `font-src 'self'` is all the fonts need.
-- `connect-src` widens only for the upload origin chosen in Q14 (option B: `https://<ACCOUNT_ID>.r2.cloudflarestorage.com`; option C: the API origin).
+- `connect-src` stays `'self'`; the waitlist posts to the same origin.
   If Turnstile is adopted: add `script-src https://challenges.cloudflare.com` and `frame-src https://challenges.cloudflare.com`.
   Each widening needs a one-line justification in the PR.
+- The waitlist island must not import zod (zod v4 uses runtime code generation / `eval`, which `script-src 'self'` blocks).
 `AGENTS.md` asks a human before widening network policy.
 - `img-src 'self'` has no `data:`.
   Set `vite.build.assetsInlineLimit: 0` so no asset is inlined as a data URI.
@@ -994,10 +1034,11 @@ Add `data:` only if a test proves it is needed.
 | Name | Where | Secret? | Purpose |
 | --- | --- | --- | --- |
 | `SITE_URL` | build | no | `site` in config, canonical, sitemap, JSON-LD. No default in production. |
-| `DEPLOY_ENV` | build | no | `staging` or `production` (robots, noindex, upload mode) |
+| `DEPLOY_ENV` | build | no | `staging` or `production` (robots, noindex) |
 | `CLOUDFLARE_ENV` | build | no | selects the Wrangler environment (13.1) |
 | `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` | CI only | yes (token) | `wrangler deploy` |
-| `PUBLIC_UPLOAD_API_BASE` | build | no (a public URL) | upload origin, only after Q14. It is baked into the client bundle, so never put anything private in it. |
+| `PUBLIC_SITE_MODE` | build | no | `smoke` (default) or `live` |
+| `PUBLIC_APP_URL` | build | no (public URL) | required when `PUBLIC_SITE_MODE=live`; must be `https` (localhost allowed for dev) |
 
 No secret may reach client code.
 `release-check.ts` greps `dist/` for the token names and for `.env` style values.
@@ -1026,8 +1067,8 @@ Tolerance for numeric checks: 2px or 0.02 progress unless stated.
 | G2 | Reduced motion at 1440 and 390: `<html>` has no `cine`/`lite` class, no element has a running scroll-timeline animation (`document.getAnimations()` has no entry with a `ScrollTimeline` or `ViewTimeline`), page is complete and readable. Same with JS disabled. |
 | G3 | Zero horizontal scroll at 390 and 1440 (`scrollWidth <= clientWidth`) in every mode. |
 | G4 | All Appendix A strings (except UI-state strings) appear in the built HTML text. No Thai or English string appears that is not in `copy.ts` or `seo.ts`. |
-| G5 | No request to any other origin. No console errors. Zero `securitypolicyviolation` events, including after the dropzone hydrates and a file is chosen. |
-| G6 | Static full-page height within 1% of `screenshots/desktop-1440-static.png` (6087px) and `screenshots/phone-390-static.png` (8252px). |
+| G5 | No request to any other origin. No console errors. Zero `securitypolicyviolation` events, including after the waitlist island hydrates and submits. |
+| G6 | Acts 1-5 height and pixels match the reference screenshots; Act 6 intentionally differs in smoke mode (waitlist card replaces the dropzone card). |
 | G7 | The mode class is on `<html>` before first paint (check with a `MutationObserver` registered via `addInitScript`: no later class change, and CLS = 0 in a trace). |
 
 ### 14.2 Per act
@@ -1093,13 +1134,12 @@ Tolerance for numeric checks: 2px or 0.02 progress unless stated.
 **Act 6**
 | ID | Mode | Expect |
 | --- | --- | --- |
-| A6-1 | static | White ground with pattern. H2 `เช็กฟรีใน 1 วัน`. Dropzone (dashed border, 28px radius, min-height 240px) in `empty` state. CTA `สแกนโค้ดฟรีตอนนี้ (รับ Simple Report ใน 24 ชม.)` with glow ring. Three badges `สแกนรอบแรกฟรี`, `รองรับมาตรฐาน PDPA`, `ลบโค้ดทิ้งทันที`. |
+| A6-1 | static, smoke | White ground with pattern. H2 `เช็กฟรีใน 1 วัน`. Waitlist card (28px radius, 640px max width) with email label, input and submit button; no dropzone. Three badges `สแกนรอบแรกฟรี`, `รองรับมาตรฐาน PDPA`, `ลบโค้ดทิ้งทันที`. |
+| A6-1L | static, live | No waitlist and no dropzone. Single CTA anchor with label `สแกนโค้ดฟรีตอนนี้ (รับ Simple Report ใน 24 ชม.)`, glow ring, `href` = `PUBLIC_APP_URL`, `target="_blank"`, `rel="noopener noreferrer"`. |
 | A6-2 | cine | `P(ySpring, 0)` translateY 90px, scale .94, opacity .2; `P(ySpring, 1)` none, opacity 1. Badges: `P(yRise, 1)` opacity 1 at cover 18% / 24% / 30% in order. Glow rotates 360deg every 3.6s. |
-| A6-3 | all, hydrated | Empty: title `ลากไฟล์ .zip มาวางที่นี่`, sub `หรือคลิกเพื่อเลือกไฟล์จากเครื่อง`. Choose a valid `.zip`: `selected` state shows ZIP chip, name, size (`x.y MB` or `n KB`), check, `เลือกไฟล์แล้ว คลิกเพื่อเปลี่ยนไฟล์`. Press CTA: `uploading` shows name, bar and `กำลังอัปโหลด N%`; input disabled; second CTA press ignored. |
-| A6-4 | all, hydrated | CTA with no file opens the picker. Drag over: border `#3B82F6`, background `#EEF4FF`. Dropping a non-zip does not enter `selected` and shows the `error` state once its copy exists (Q15). |
-| A6-5 | all | Before hydration the SSR markup equals the hydrated empty state (no layout shift). Island JS loads only after the section is within 200px of the viewport (network log). |
-| A6-6 | phone | Dropzone full width, CTA 17px text with 16px/22px padding, badges wrap. Focus ring visible on the label and CTA. |
-| A6-7 | reduced motion | Glow ring and blink dots do not animate. |
+| A6-3 | all, hydrated, smoke | Source field hidden initially. Enter a valid email: source field appears. Submit posts JSON `{ email, source, website }` to `/api/waitlist`. Success replaces the card with `role="status"` and `act6.waitlist.success`. |
+| A6-4 | all, hydrated, smoke | 429 / `RATE_LIMITED` shows the rate-limit message in `role="alert"`; network or 500 shows the generic error message. Button is disabled while submitting. |
+| A6-5 | all, smoke | Before hydration the SSR markup equals the hydrated idle form (no layout shift). Island JS loads only after the section is within 200px of the viewport (network log). |
 
 **Footer**
 | ID | Mode | Expect |
@@ -1149,8 +1189,9 @@ Tolerance for numeric checks: 2px or 0.02 progress unless stated.
 | `headers.test.ts` | `_headers` parses, at most 100 rules, no line over 2000 characters, contains the headers in 13.4. |
 | `robots.test.ts` | Per `DEPLOY_ENV` output (staging `Disallow: /`; production per Q25) and the `Sitemap:` line host equals `SITE_URL`. |
 | `llms.test.ts` | Each line maps to a fact id; no string outside `copy.ts`/`seo.ts`. |
-| `upload.test.ts` | Client validation table: extension, MIME, size, empty file, double press, same-file re-select. State machine transitions including reserved `error`/`success`. |
-| `release-check.test.ts` | Gate fails (non-zero) on each of: bracket placeholder, `null` copy key, simulated client reachable in production, missing `SITE_URL`, secret-like token in `dist/`. Passes on a clean fixture. |
+| `waitlist.test.ts` | Handler table: normalization, optional source, duplicate upsert, invalid email/source, malformed JSON, content type, size limit, method, honeypot, missing binding/DB error, 10 per 10 min per IP rate limit with window reset, response headers. Contract schema normalization. |
+| `site-mode.test.ts` | Default smoke, live requires valid https `PUBLIC_APP_URL`, localhost allowed, unknown mode fails build, live build renders anchor. |
+| `release-check.test.ts` | Gate fails (non-zero) on each of: bracket placeholder, `null` copy key, simulated marker, missing `SITE_URL`, secret-like token in `dist/`, invalid/missing site mode config. Passes on a clean fixture. |
 
 ### 15.3 Playwright projects
 
@@ -1162,7 +1203,7 @@ Tolerance for numeric checks: 2px or 0.02 progress unless stated.
 | `no-js` | 1440x900, `javaScriptEnabled: false` |
 | `webkit-smoke`, `firefox-smoke` | 1440x900 and 390x844, static checks only |
 
-Fixtures: serve `apps/site/dist/client` with `astro preview` (workerd, same as production).
+Fixtures: serve `apps/site/dist/client` with `e2e/serve.ts` (Playwright webServer) for static/mocked UI tests; the Worker API is verified separately with `wrangler dev -c dist/server/wrangler.json --persist-to .wrangler/state` against local D1.
 The reference is served from `yant-landing/` by a static server.
 Block external hosts in both (`page.route`) so fonts and timing are deterministic: route the reference's Google Fonts requests to the same Fontsource files the build uses.
 
@@ -1170,9 +1211,9 @@ Block external hosts in both (`page.route`) so fonts and timing are deterministi
 
 | Check | Method | Threshold (starting values, tune for tooling noise only, never to hide a design difference) |
 | --- | --- | --- |
-| Static 1440 full page vs `desktop-1440-static.png` | `desktop-reduced`, full-page screenshot, pixelmatch `threshold 0.1` | at most 0.5% of pixels differ; height within 1% |
-| Static 390 full page vs `phone-390-static.png` | `phone-reduced` | same |
-| Film frames vs `desktop-film-frame-00,01,02,04,05,06,07,09.png` | `desktop-cine`, 1440x900 viewport screenshot at the mapped scroll offset | at most 1.5% differ (compositing at fractional progress) |
+| Static 1440 Acts 1-5 vs `desktop-1440-static.png` | `desktop-reduced`, full-page screenshot cropped 16px above `#act6`, pixelmatch `threshold 0.1` | at most 0.5% of pixels differ |
+| Static 390 Acts 1-5 vs `phone-390-static.png` | `phone-reduced` | same |
+| Film frames vs `desktop-film-frame-00,01,02,04,05,06,07,09.png` | `desktop-cine`, 1440x900 viewport screenshot at the mapped scroll offset; frames whose viewport overlaps Act 6 are skipped (intentional change) | at most 1.5% differ (compositing at fractional progress) |
 | Reference vs build at the same offsets (optional layer) | both pages, same `P(name,p)` positions | at most 1% differ |
 
 The export does not say which scroll offset each film frame was taken at, and frames `03` and `08` are missing (OPEN: Q43).
@@ -1184,7 +1225,8 @@ Step 23 derives the mapping once: scan scrollY in the reference with a coarse-th
   Also assert computed `transform`/`opacity`, not only screenshots.
 - Pin tests: `getBoundingClientRect().top` of each `.y-st` is constant at 64 across the pin, and each pin wrapper's height equals its token (3600, 3200, 2800).
 - Mode tests: load with each viewport and reduced-motion setting, assert the `<html>` class; resize across 760px and assert the class flips without reload; toggle `emulateMedia({reducedMotion})` and assert the class clears.
-- Dropzone tests (`desktop-cine` and `phone-lite`): empty to selected to uploading with a generated zip fixture (bytes `PK\x03\x04...`, created in the test, no real data); non-zip rejected; oversize rejected (using `maxBytes` override); keyboard only path; drag events via `dispatchEvent`; no CSP violations.
+- Waitlist tests (`desktop-cine` and `phone-lite`, API route mocked): source reveals after email; submit sends JSON; success replaces the card; 429 shows the rate-limit message; keyboard path reaches email, source and submit; no CSP violations. Island chunk requested only after scrolling near Act 6.
+- Live mode verified by a separate build (or `site-mode` test) for anchor href, `target="_blank"` and absence of the waitlist.
 - Network: only same-origin requests; island chunk requested only after scrolling near Act 6.
 - Console: no errors or warnings.
 
@@ -1236,8 +1278,8 @@ Order matters: copy and tokens first, static layout before motion, motion one ac
 | 13 | `feat(site): add act 4 motion` | Pin `--a4` and all `--a4` scenes of 5.2. | A4-2 to A4-8 pass. `desktop-film-frame-06.png` match. |
 | 14 | `feat(site): add act 5 static layout` | Legend, report card, gauge, caption. | A5-1 passes. |
 | 15 | `feat(site): add act 5 motion` | Pin `--a5`, `yTilt`, gauge, needle, caption. | A5-2 to A5-5 pass. |
-| 16 | `feat(site): add act 6 shell` | Heading, pattern, SSR dropzone markup and CTA (plain, no JS), badges, `ySpring`, badge rise. | A6-1, A6-2, A6-7 pass with JS off. |
-| 17 | `feat(site): add dropzone island` | `Dropzone.tsx` with `empty`, `selected`, `uploading`, reserved `error`/`success`, client validation, `UploadClient` interface, `SimulatedClient` (dev only). Preact integration, `client:visible`. | A6-3 to A6-6 pass. `upload.test.ts` green. Island JS (gzip) at most 15 KB. No CSP violation. |
+| 16 | `feat(site): add act 6 shell` | Heading, pattern, SSR Act 6 content, badges, `ySpring`, badge rise. | A6-1/A6-2/A6-7 pass with JS off. |
+| 17 | `feat(site): add waitlist island` | Revision 2: `Waitlist.tsx`, D1 migration, contracts, API route, smoke/live modes. Replaces the dropped dropzone step. | A6-1, A6-3 to A6-6 pass. `waitlist.test.ts` and `site-mode.test.ts` green. No CSP violation. |
 | 18 | `feat(site): finish phone and reduced-motion layout` | Merge the 760px block of section 6, verify cascade order, reduced-motion rules. | Phone acceptance rows of every act pass. G2, G3, G6 pass. Static full-page diffs under threshold. |
 | 19 | `feat(site): add seo head and icons` | `SeoHead`, title/description/canonical/OG/Twitter, robots meta by env, icon set, manifest, `gen-icons.ts`, placeholder share image (flat navy, flagged DRAFT). | S5 passes (OG image may be the placeholder, flagged). |
 | 20 | `feat(site): add structured data` | `jsonld.ts`, `JsonLd.astro`. | `jsonld.test.ts` green. |
@@ -1247,8 +1289,8 @@ Order matters: copy and tokens first, static layout before motion, motion one ac
 | 24 | `test(site): add accessibility and keyboard checks` | axe on all modes, keyboard path, focus ring, reduced motion. | Zero axe violations. Section 10 rows verified. |
 | 25 | `test(site): add lighthouse and metrics baseline` | Lighthouse CI job, budgets, `site-metrics.md`. | S1 and S9 pass or each miss has a written note. |
 | 26 | `feat(site): add release gate` | `release-check.ts` and its test (15.2). Wire into `deploy:prod` and CI. | Gate fails on today's placeholders and passes on a fixture. |
-| 27 | `feat(site): wire live upload and result states` | BLOCKED until Q14, Q15, Q17, Q24, Q40. Implement `live.ts` against the chosen contract (in `packages/contracts` if option C), `error` and `success` copy, CSP `connect-src`, consent text. | Contract test passes. Server rejects wrong type, oversize and empty files (verified against the real endpoint). Gate passes the live client check. |
-| 28 | `chore(site): production domain and launch` | BLOCKED until Q1-Q4, Q8-Q13, Q19, Q25 closed. Set `SITE_URL`, route, `workers_dev:false`, Cloudflare bot settings. | Section 14 checklist all green on production. Social previews and Rich Results checked. |
+| 27 | `feat(site): wire two-mode CTA and waitlist` | Revision 2, executed: smoke waitlist on D1 (`POST /api/waitlist`), live CTA link with `PUBLIC_APP_URL`, contract in `packages/contracts`, site-mode validation, D1 databases + migration. | Contract + handler tests pass. Live build fails without `PUBLIC_APP_URL`. Real local Worker endpoint returns 200 and writes D1. |
+| 28 | `chore(site): production domain and launch` | BLOCKED until Q1-Q4, Q8-Q13, Q19, Q25, Q44, Q45 closed. Set `SITE_URL`, `PUBLIC_SITE_MODE` (smoke or live), `PUBLIC_APP_URL` for live, route, `workers_dev:false`, Cloudflare bot settings. | Section 14 checklist all green on production. Social previews and Rich Results checked. |
 
 ---
 
@@ -1273,23 +1315,23 @@ Owner column: F founder, D design, E engineering, L legal, O ops.
 | OPEN: Q11 | Badge `รองรับมาตรฐาน PDPA` is a compliance claim with no basis in the repo. Needs legal sign-off. | launch | L | 28 |
 | OPEN: Q12 | `รับ Simple Report ใน 24 ชม.` and `เช็กฟรีใน 1 วัน` are a service-level promise. Can ops meet it? | launch | O | 28 |
 | OPEN: Q13 | Act 5 caption promises Thai Software Engineers who fix issues to completion. Is that a real, staffed, priced service? Terms are not on the page (no pricing section allowed). | launch | F | 28 |
-| OPEN: Q14 | Upload API: endpoint, size limit (web app screen reportedly 50 MB, unconfirmed), auth, storage, which option of 7.3 (A, B or C). Option C fits `AGENTS.md`; A and B conflict with rule 9 and need a human decision. | step 27 | E, F | 27 |
-| OPEN: Q15 | Dropzone `error` and `success` states and every error message (wrong type, too large, network, server). Not in the design. HANDOFF: ask before inventing. | step 27 | D, F | 27 |
-| OPEN: Q16 | No-JS behaviour of the dropzone (probably: no fallback, the page says nothing). Decide if a plain form is wanted. | step 27 | E | none |
-| OPEN: Q17 | How does the user receive the report and how is the job tied to them? The design has no email, LINE or name field. | step 27 | F, D | 27 |
+| CLOSED: Q14 | Revised: the landing page accepts no uploads. Live mode links to the app; smoke mode is a waitlist on D1. | n/a | F, E | n/a |
+| CLOSED: Q15 | Revised: DRAFT waitlist success/error copy is in `copy.ts` (`act6.waitlist.*`); approval tracked in Q45. | n/a | D, F | n/a |
+| OPEN: Q16 | No-JS behaviour of the waitlist form. The SSR form is present but a native submit posts form-encoded data and gets 415. Decide if a plain-form fallback is wanted. | after launch | E | none |
+| OPEN: Q17 | How does the user receive the report and how is the job tied to them in the app? The landing page no longer collects a delivery address. | in app | F, D | none |
 | OPEN: Q18 | Design decision to confirm: the X-ray wipe shows the area the laser already passed as wireframe (card starts polished), opposite of the original brief wording. | before launch | F | none |
 | OPEN: Q19 | Production domain and canonical host. | step 28 | F | 19, 28 |
 | OPEN: Q20 | Approve `<title>` (exact reference string) and the DRAFT meta description in 8.1. | before launch | F | 19 |
 | OPEN: Q21 | Create the 1200x630 share image (8.3); choose icon variant (navy tile or white tile). | before launch | D | 19 |
 | OPEN: Q22 | HANDOFF section 6: should screen readers get the faint Act 2 sentence `กดแล้วใช้งานได้ ≠ ปลอดภัย`? It is not repeated elsewhere. Default: DOM text, `aria-hidden`. | step 9 | D | none |
 | OPEN: Q23 | Analytics and error monitoring: none in the export. HANDOFF section 8 mentions analytics informing a JS fallback. If added, CSP and a consent notice change. | before launch | F | none |
-| OPEN: Q24 | Privacy notice, terms and consent for uploading source code. None in the design, while a PDPA badge is shown. | launch | L, F | 27, 28 |
+| OPEN: Q24 | Privacy notice, terms and consent. The site now stores waitlist emails/source in D1; no consent checkbox or privacy link yet. Add before marketing email or launch. | launch | L, F | 28 |
 | OPEN: Q25 | AI crawler policy (9.4 option 1, 2 or 3). | step 21 | F | 21, 28 |
 | OPEN: Q26 | Optional JS fallback for browsers without scroll-driven animations (HANDOFF section 8). Not built. | after launch data | E | none |
 | OPEN: Q27 | Move to `@astrojs/cloudflare` 15 and the `cf` CLI later. `cf` does not support Bun today. Re-check when it does. | later | E | none |
 | OPEN: Q28 | Act 3 source line "near the number" on static and phone (repeat the string under each panel in those modes, or keep one line). Design call. | step 10 | D | none |
 | OPEN: Q29 | Approved design hides some copy until its animation reaches it (tool chips until Act 4 progress 30%, Act 5 caption until 80%). The brief says key copy is never hidden by an unfinished animation. Confirm the exceptions. | before launch | D | none |
-| OPEN: Q30 | Keep the dropzone bar `transition` under reduced motion? | step 17 | D | none |
+| OPEN: Q30 | Obsolete after revision 2 (no dropzone progress bar). | n/a | D | none |
 | OPEN: Q31 | Repo has no root workspace yet (`package.json`, Biome config, root scripts, dependency-cruiser config). Who creates them? | step 1 | E | 1 |
 | OPEN: Q32 | `yant-landing/` is 16 MB. Keep in the repo, in Git LFS, or move to `docs/design/`? Paths in tests change if moved. | step 3 | E | none |
 | OPEN: Q33 | Who owns Cloudflare zone settings for AI crawlers (AI Crawl Control, Bot Preference Sync, WAF rules), which can override `robots.txt`? | step 28 | O | 28 |
@@ -1299,12 +1341,14 @@ Owner column: F founder, D design, E engineering, L legal, O ops.
 | OPEN: Q37 | HSTS scope: `includeSubDomains` and `preload` affect other subdomains (API). | step 21 | E | none |
 | OPEN: Q38 | Cloudflare account and `workers.dev` subdomain for staging. | step 21 | E | 21 |
 | OPEN: Q39 | URL of the Escape.tech report, to link the source text. | before launch | F | none |
-| OPEN: Q40 | Upload abuse controls for an anonymous free upload: Turnstile, rate limit per IP, daily cap. | step 27 | E | 27 |
+| CLOSED: Q40 | Revised: honeypot + strict JSON validation + 4096-byte body cap + 10 per 10 min per hashed IP via D1. Turnstile deferred. | n/a | E | n/a |
 | OPEN: Q41 | Copy for the 404 page (not in the design). | step 21 | D | 21 |
 | OPEN: Q43 | The export does not say at which scroll offsets the film frames were taken, and frames `03` and `08` are missing. Step 23 derives the mapping, a human confirms it. | step 23 | D | 23 |
 | OPEN: Q42 | If measured LCP is above target because H1 words start at opacity 0 for about 1.5 s, is a motion change acceptable? Default: no change. | step 25 | D | none |
+| OPEN: Q44 | Production app URL for live mode (`PUBLIC_APP_URL`). Must be https. | launch | F | 28 |
+| OPEN: Q45 | Approve or replace the DRAFT Thai waitlist copy (`act6.waitlist.*`). | before launch | D, F | 28 |
 
-Count: 43 open questions.
+Count: 41 open questions (Q14, Q15, Q40 closed by revision 2; Q30 obsolete; Q44 and Q45 added).
 
 ---
 
@@ -1432,7 +1476,7 @@ Line numbers are printed as `n` plus two spaces (`1  `).
 | `act6.drop.emptySub` | `หรือคลิกเพื่อเลือกไฟล์จากเครื่อง` |
 | `act6.drop.zipChip` (UI) | `ZIP` |
 | `act6.drop.selectedHint` (UI) | `เลือกไฟล์แล้ว คลิกเพื่อเปลี่ยนไฟล์` |
-| `act6.drop.uploading` (UI) | `กำลังอัปโหลด<space>` then `N` then `%` |
+| `act6.drop.uploading` (UI, removed in rev 2) | `กำลังอัปโหลด<space>` then `N` then `%` |
 | `act6.cta` | `สแกนโค้ดฟรีตอนนี้ (รับ Simple Report ใน 24 ชม.)` |
 | `act6.badges` | `สแกนรอบแรกฟรี`, `รองรับมาตรฐาน PDPA`, `ลบโค้ดทิ้งทันที` |
 | `footer.logoAlt` | `YANT Project - Audit & Hardening` |
@@ -1440,7 +1484,7 @@ Line numbers are printed as `n` plus two spaces (`1  `).
 | `footer.contact.href` | `mailto:[YOUR-EMAIL]` (placeholder, OPEN Q4) |
 | source line | `shared.sourceLine` |
 
-Reserved, no copy yet (value `null`, OPEN): `act6.drop.error.*`, `act6.drop.success.*`, `notFound.*` (Q15, Q41).
+Revision 2 added `act6.waitlist.*` DRAFT keys and removed the `act6.drop.*` state keys from `copy.ts` (reference strings allowlisted). `notFound.title` is still `null` (Q41).
 
 ---
 

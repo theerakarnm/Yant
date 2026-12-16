@@ -46,7 +46,7 @@ Run `lint`, `typecheck`, `test` and `deps:check` before you say a task is done. 
 6. **Network is denied by default.** A stage gets network only through its manifest (`network: "none" | "registry" | "osv" | "anthropic"`). Do not widen a manifest without an ADR.
 7. **Reports read only `ReportModel`.** Templates never import `db` or receive raw `Finding[]`. Tier-based redaction (Basic hides file, line and fix) happens in the builder on the server, never with CSS.
 8. **No real secrets anywhere.** Fixtures use the fake formats in `fixtures/README.md`. Never paste a real key, token or connection string into code, tests, docs or commit messages.
-9. **`apps/site` is public and standalone.** It imports no `packages/db`, `packages/queue` or `packages/sandbox`, reads no job or customer data, and holds no secrets. Any call to the API goes through a contract in `packages/contracts`. Marketing claims must match what Basic and Full actually do (see README table).
+9. **`apps/site` is public and standalone.** It imports no `packages/db`, `packages/queue` or `packages/sandbox`, reads no job or source-code data, and holds no secrets. Exception (site-spec rev 2): the site Worker may own the `WAITLIST_DB` D1 binding and handle waitlist email/source submissions through the `packages/contracts` waitlist contract. Any call to the API goes through a contract in `packages/contracts`. Marketing claims must match what Basic and Full actually do (see README table).
 10. **Pin scanner versions.** Tool versions live in `images/sandbox/Dockerfile` and in each `manifest.json`; keep them in sync. A version bump must pass `test:golden`.
 
 ## Adding a scanner (checklist)
