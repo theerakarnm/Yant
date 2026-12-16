@@ -171,7 +171,7 @@ const badgeClass = ["y-badge y-rise", "y-badge y-b2 y-rise", "y-badge y-b3 y-ris
     font-size: 16px;
     color: var(--color-ink-muted);
   }
-  .a6-cta-wrap {
+  .y-a6 :global(.a6-cta-wrap) {
     position: relative;
     display: inline-block;
     border-radius: var(--radius-pill);
@@ -179,7 +179,7 @@ const badgeClass = ["y-badge y-rise", "y-badge y-b2 y-rise", "y-badge y-b3 y-ris
     overflow: hidden;
     box-shadow: 0 16px 40px -12px rgba(59, 130, 246, 0.55);
   }
-  .y-cta {
+  .y-a6 :global(.y-cta) {
     position: relative;
     display: block;
     border: 0;
@@ -193,7 +193,7 @@ const badgeClass = ["y-badge y-rise", "y-badge y-b2 y-rise", "y-badge y-b3 y-ris
     padding: 20px 36px;
     border-radius: var(--radius-pill);
   }
-  .y-cta[aria-disabled='true'] {
+  .y-a6 :global(.y-cta[aria-disabled='true']) {
     cursor: default;
   }
   .a6-badges {
@@ -255,7 +255,7 @@ const badgeClass = ["y-badge y-rise", "y-badge y-b2 y-rise", "y-badge y-b3 y-ris
     .a6-title {
       font-size: var(--type-act-title-size-phone);
     }
-    .y-cta {
+    .y-a6 :global(.y-cta) {
       font-size: 17px;
       padding: 16px 22px;
     }
