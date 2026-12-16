@@ -21,7 +21,7 @@ export class SimulatedClient implements UploadClient {
       }, 260);
       signal?.addEventListener("abort", () => {
         clearInterval(timer);
-        reject(new Error("aborted"));
+        reject(new Error(`aborted:${SIMULATED_CLIENT_MARKER}`));
       });
     });
   }

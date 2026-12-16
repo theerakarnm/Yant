@@ -51,7 +51,7 @@ export async function ensureBuilt(): Promise<void> {
       }
       return newest;
     };
-    const builtForTestSite = existsSync(marker) && readFileSync(marker, 'utf8').includes(`${TEST_SITE_URL}/`);
+    const builtForTestSite = existsSync(marker) && readFileSync(marker, "utf8").includes(`${TEST_SITE_URL}/`);
     if (existsSync(marker) && builtForTestSite && statSync(marker).mtimeMs >= newestSource()) return;
     const proc = Bun.spawnSync([join(siteDir, "node_modules", ".bin", "astro"), "build"], {
       cwd: siteDir,
