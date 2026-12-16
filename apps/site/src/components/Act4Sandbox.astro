@@ -446,6 +446,195 @@ const particles = [1, 2, 3, 4, 5, 6];
   .a4-trash {
     stroke: var(--color-safe-green);
   }
+  /* Motion (cine only; the pinned sandbox scene). */
+  :global(.cine) .y-a4 {
+    padding: 0;
+  }
+  :global(.cine) .y-pin4 {
+    height: var(--pin-a4);
+    view-timeline-name: --a4;
+  }
+  :global(.cine) .y-zipm {
+    animation: yDrop linear both;
+    animation-timeline: --a4;
+    animation-range: contain 0% contain 12%;
+  }
+  @keyframes yDrop {
+    0% {
+      transform: translateY(-200px) rotate(-10deg);
+      opacity: 0;
+    }
+    70% {
+      transform: translateY(10px) rotate(2deg);
+      opacity: 1;
+    }
+    100% {
+      transform: none;
+      opacity: 1;
+    }
+  }
+  :global(.cine) .y-beamw {
+    animation: yBeam linear both;
+    animation-timeline: --a4;
+    animation-range: contain 0% contain 100%;
+  }
+  @keyframes yBeam {
+    0%,
+    12% {
+      transform: translateX(16.6%);
+    }
+    40% {
+      transform: translateX(50%);
+    }
+    64% {
+      transform: translateX(83.3%);
+    }
+    80%,
+    100% {
+      transform: translateX(100%);
+    }
+  }
+  :global(.cine) .y-fill {
+    animation: yFill linear both;
+    animation-timeline: --a4;
+    animation-range: contain 0% contain 100%;
+  }
+  @keyframes yFill {
+    0%,
+    12% {
+      transform: scaleX(0.166);
+    }
+    40% {
+      transform: scaleX(0.5);
+    }
+    64% {
+      transform: scaleX(0.833);
+    }
+    80%,
+    100% {
+      transform: scaleX(1);
+    }
+  }
+  :global(.cine) .y-chip {
+    animation: yChip linear both;
+    animation-timeline: --a4;
+    animation-range: contain 30% contain 38%;
+  }
+  :global(.cine) .y-c2 {
+    animation-range: contain 33% contain 41%;
+  }
+  :global(.cine) .y-c3 {
+    animation-range: contain 36% contain 44%;
+  }
+  :global(.cine) .y-c4 {
+    animation-range: contain 60% contain 68%;
+  }
+  @keyframes yChip {
+    0% {
+      transform: scale(0.3);
+      opacity: 0;
+    }
+    70% {
+      transform: scale(1.1);
+      opacity: 1;
+    }
+    100% {
+      transform: none;
+      opacity: 1;
+    }
+  }
+  :global(.cine) .y-g1 {
+    animation: yOn linear both;
+    animation-timeline: --a4;
+    animation-range: contain 34% contain 40%;
+  }
+  :global(.cine) .y-g2 {
+    animation: yOn linear both;
+    animation-timeline: --a4;
+    animation-range: contain 58% contain 64%;
+  }
+  @keyframes yOn {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+  :global(.cine) .y-pdfm {
+    animation: yPdf linear both;
+    animation-timeline: --a4;
+    animation-range: contain 70% contain 82%;
+  }
+  @keyframes yPdf {
+    0% {
+      transform: translateX(-280px) scale(0.5);
+      opacity: 0;
+    }
+    70% {
+      transform: translateX(8px) scale(1.03);
+      opacity: 1;
+    }
+    100% {
+      transform: none;
+      opacity: 1;
+    }
+  }
+  :global(.cine) .y-gone {
+    animation: yGone linear both;
+    animation-timeline: --a4;
+    animation-range: contain 84% contain 96%;
+  }
+  @keyframes yGone {
+    to {
+      opacity: 0;
+      transform: scale(0.7);
+    }
+  }
+  :global(.cine) .y-frame {
+    animation: yFrame linear both;
+    animation-timeline: --a4;
+    animation-range: contain 84% contain 96%;
+  }
+  @keyframes yFrame {
+    to {
+      opacity: 0;
+      transform: scale(1.04);
+    }
+  }
+  :global(.cine) .y-pt {
+    animation: yPt linear both;
+    animation-timeline: --a4;
+    animation-range: contain 84% contain 100%;
+  }
+  @keyframes yPt {
+    0% {
+      opacity: 0;
+      transform: none;
+    }
+    20% {
+      opacity: 1;
+    }
+    100% {
+      opacity: 0;
+      transform: translate(var(--x), var(--y)) scale(0.3);
+    }
+  }
+  :global(.cine) .y-delm {
+    animation: yDel linear both;
+    animation-timeline: --a4;
+    animation-range: contain 84% contain 94%;
+  }
+  @keyframes yDel {
+    from {
+      opacity: 0.35;
+      transform: translateY(16px) scale(0.97);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
   @media (max-width: 760px) {
     .y-pipe {
       grid-template-columns: minmax(0, 1fr);
