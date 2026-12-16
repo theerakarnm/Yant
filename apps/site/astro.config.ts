@@ -15,7 +15,7 @@ const modeSwitchHash = `sha256-${createHash('sha256').update(modeSwitch).digest(
 
 export default defineConfig({
   site: siteUrl,
-  output: 'static',
+  output: 'server',
   adapter: cloudflare({ imageService: 'compile' }),
   integrations: [preact(), sitemap()],
   session: false,

@@ -1,17 +1,21 @@
 ---
 import { copy } from "../content/copy";
+import { resolveSiteMode } from "../lib/site-mode";
 import Ck from "./Ck.astro";
-import Dropzone from "./Dropzone.tsx";
+import Waitlist from "./Waitlist.tsx";
 
-// OPEN: Q14 (upload limit and API). 50 MB is a placeholder from the brief notes.
-const MAX_BYTES = 50 * 1024 * 1024;
-const uploadMode = import.meta.env.PUBLIC_UPLOAD_MODE === "live" ? "live" : "simulated";
+const resolved = resolveSiteMode({
+  PUBLIC_SITE_MODE: import.meta.env.PUBLIC_SITE_MODE,
+  PUBLIC_APP_URL: import.meta.env.PUBLIC_APP_URL,
+});
+const mode = resolved.mode;
+const appUrl = resolved.mode === "live" ? resolved.appUrl : "";
 
 const a6 = copy.act6;
 const badgeClass = ["y-badge y-rise", "y-badge y-b2 y-rise", "y-badge y-b3 y-rise"];
 ---
 
-<section id="act6" class="y-a6 y-sec">
+<section id="act6" class="y-a6 y-sec" data-site-mode={mode}>
   <svg class="a6-pattern" aria-hidden="true"><rect width="100%" height="100%" fill="url(#yantp)"></rect></svg>
   <div class="y-wrap a6-in">
     <div class="a6-head">
@@ -19,13 +23,18 @@ const badgeClass = ["y-badge y-rise", "y-badge y-b2 y-rise", "y-badge y-b3 y-ris
       <h2 class="a6-title">{a6.title}</h2>
     </div>
 
-    <Dropzone
-      client:visible={{ rootMargin: '200px' }}
-      drop={a6.drop}
-      cta={a6.cta}
-      maxBytes={MAX_BYTES}
-      uploadMode={uploadMode}
-    />
+    {
+      mode === "live" ? (
+        <div class="a6-cta-wrap y-spring y-rise">
+          <span class="y-glow-r" aria-hidden="true"></span>
+          <a class="y-cta" href={appUrl} target="_blank" rel="noopener noreferrer">
+            {a6.cta}
+          </a>
+        </div>
+      ) : (
+        <Waitlist client:visible={{ rootMargin: "200px" }} waitlist={a6.waitlist} />
+      )
+    }
 
     <ul class="a6-badges" role="list">
       {
@@ -77,99 +86,58 @@ const badgeClass = ["y-badge y-rise", "y-badge y-b2 y-rise", "y-badge y-b3 y-ris
     color: var(--color-navy);
   }
 
-  /* Dropzone + CTA. The island renders these classes, so selectors are global inside .y-a6. */
-  .y-a6 :global(.y-drop) {
+  /* Waitlist card (smoke mode; rendered by the Preact island, so global inside .y-a6). */
+  .y-a6 :global(.a6-wait) {
     width: 100%;
     max-width: 640px;
-    min-height: 240px;
-    border: 2px dashed var(--x-b9c4d6);
     background: var(--color-white);
+    border: 2px solid var(--x-e3e9f3);
     border-radius: var(--radius-sandbox);
-    padding: 36px 28px;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 12px;
-    cursor: pointer;
+    padding: 32px 28px;
     box-shadow: 0 30px 60px -30px rgba(11, 27, 58, 0.25);
-    color: var(--color-navy);
-  }
-  .y-a6 :global(.y-drop[data-over='true']) {
-    border-color: var(--color-laser-blue);
-    background: var(--x-eef4ff);
-  }
-  .y-a6 :global(.a6-state) {
-    display: contents;
-  }
-  .y-a6 :global(.a6-upico) {
-    stroke: var(--color-laser-blue);
-  }
-  .y-a6 :global(.a6-droptitle) {
-    font-size: 22px;
-    font-weight: 600;
-  }
-  .y-a6 :global(.a6-dropsub) {
-    font-size: 16px;
-    color: var(--color-ink-muted);
-  }
-  .y-a6 :global(.a6-selfile) {
-    display: flex;
-    align-items: center;
-    gap: 14px;
-    background: var(--x-f3f6fb);
-    border-radius: 16px;
-    padding: 14px 18px;
     text-align: left;
   }
-  .y-a6 :global(.a6-zipchip) {
-    font-size: 13px;
-    font-weight: 700;
-    color: var(--x-94600a);
-    background: var(--x-fef3df);
-    border-radius: 8px;
-    padding: 6px 8px;
-  }
-  .y-a6 :global(.a6-fmeta) {
+  .y-a6 :global(.a6-form) {
     display: flex;
     flex-direction: column;
+    gap: 16px;
   }
-  .y-a6 :global(.a6-fname) {
-    font-size: 16px;
+  .y-a6 :global(.a6-field) {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .y-a6 :global(.a6-label) {
+    font-size: 15px;
     font-weight: 600;
-    word-break: break-all;
+    color: var(--color-navy);
   }
-  .y-a6 :global(.a6-fsize) {
-    font-size: 13px;
+  .y-a6 :global(.a6-input) {
+    width: 100%;
+    min-height: 52px;
+    border: 2px solid var(--x-b9c4d6);
+    border-radius: 14px;
+    padding: 0 16px;
+    font: inherit;
+    font-size: 17px;
+    color: var(--color-navy);
+    background: var(--color-white);
+  }
+  .y-a6 :global(.a6-input::placeholder) {
     color: var(--color-ink-subtle);
   }
-  .y-a6 :global(.a6-hint) {
-    font-size: 16px;
-    color: var(--color-ink-muted);
-  }
-  .y-a6 :global(.a6-uname) {
-    font-size: 16px;
+  .y-a6 :global(.a6-wait-success) {
+    margin: 0;
+    font-size: 17px;
     font-weight: 600;
-    word-break: break-all;
+    color: var(--color-navy);
+    text-align: center;
   }
-  .y-a6 :global(.a6-bar) {
-    width: 100%;
-    max-width: 420px;
-    height: 10px;
-    border-radius: var(--radius-pill);
-    background: var(--x-e3e9f3);
-    overflow: hidden;
-  }
-  .y-a6 :global(.a6-barfill) {
-    height: 100%;
-    background: var(--color-laser-blue);
-    transform-origin: left;
-    transform: scaleX(0);
-    transition: transform 0.25s;
-  }
-  .y-a6 :global(.a6-uptxt) {
-    font-size: 16px;
-    color: var(--color-ink-muted);
+  .y-a6 :global(.a6-form-error) {
+    margin: 0;
+    font-size: 15px;
+    color: var(--color-alert-red-on-light);
+    text-align: center;
   }
   .y-a6 :global(.a6-cta-wrap) {
     position: relative;
@@ -192,6 +160,14 @@ const badgeClass = ["y-badge y-rise", "y-badge y-b2 y-rise", "y-badge y-b3 y-ris
     line-height: 1.5;
     padding: 20px 36px;
     border-radius: var(--radius-pill);
+    text-decoration: none;
+  }
+  .y-a6 :global(button.y-cta) {
+    width: 100%;
+  }
+  .y-a6 :global(.y-cta[disabled]) {
+    cursor: default;
+    opacity: 0.75;
   }
   .y-a6 :global(.y-cta[aria-disabled='true']) {
     cursor: default;
@@ -254,6 +230,9 @@ const badgeClass = ["y-badge y-rise", "y-badge y-b2 y-rise", "y-badge y-b3 y-ris
   @media (max-width: 760px) {
     .a6-title {
       font-size: var(--type-act-title-size-phone);
+    }
+    .y-a6 :global(.a6-wait) {
+      padding: 24px 20px;
     }
     .y-a6 :global(.y-cta) {
       font-size: 17px;

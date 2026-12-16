@@ -22,6 +22,7 @@ body {
 }
 .y a:focus-visible,
 .y button:focus-visible,
+.y input:focus-visible,
 .y-drop:focus-within {
   outline: 2px solid var(--color-laser-blue);
   outline-offset: 3px;

@@ -19,8 +19,6 @@ function cleanCopy() {
   clean.act3.stat4.caption = "ผู้ใช้ Vibe Coding ไม่ใช่นักพัฒนา จึงมองไม่เห็นภัยเงียบเหล่านี้";
   clean.shared.sourceLine = "ที่มา: Escape.tech, The State of Security of Vibe Coded Apps · source";
   clean.footer.contact.href = "mailto:hello@example.com";
-  clean.act6.drop.error = "error";
-  clean.act6.drop.success = "success";
   clean.notFound.title = "ไม่พบหน้า";
   return clean;
 }
@@ -29,6 +27,7 @@ const okOptions = () => ({
   deployEnv: "production",
   siteUrl: "https://yant.example",
   copyObject: cleanCopy(),
+  siteMode: "smoke",
 });
 
 describe("release gate", () => {
@@ -54,7 +53,7 @@ describe("release gate", () => {
     const dir = fixtureDist();
     const result = runReleaseCheck({ ...okOptions(), distDir: dir, copyObject: copy });
     expect(result.ok).toBe(false);
-    for (const key of ["act6.drop.error", "act6.drop.success", "notFound.title"]) {
+    for (const key of ["notFound.title"]) {
       expect(result.issues).toContain(`null copy key: ${key} (OPEN in site-spec.md section 17)`);
     }
   });
@@ -71,6 +70,19 @@ describe("release gate", () => {
     const result = runReleaseCheck({ ...okOptions(), distDir: dir });
     expect(result.ok).toBe(false);
     expect(result.issues.some((i) => i.includes("uploadMode"))).toBe(true);
+  });
+
+  test("fails on invalid site mode and missing or insecure live app URL", () => {
+    const dir = fixtureDist();
+    let result = runReleaseCheck({ ...okOptions(), distDir: dir, siteMode: "simulated" });
+    expect(result.ok).toBe(false);
+    expect(result.issues.some((i) => i.includes("PUBLIC_SITE_MODE"))).toBe(true);
+    result = runReleaseCheck({ ...okOptions(), distDir: dir, siteMode: "live", appUrl: undefined });
+    expect(result.issues).toContain("PUBLIC_APP_URL is required when PUBLIC_SITE_MODE=live");
+    result = runReleaseCheck({ ...okOptions(), distDir: dir, siteMode: "live", appUrl: "http://app.example" });
+    expect(result.issues).toContain("PUBLIC_APP_URL must use https");
+    result = runReleaseCheck({ ...okOptions(), distDir: dir, siteMode: "live", appUrl: "https://app.example/scan" });
+    expect(result.ok).toBe(true);
   });
 
   test("fails when SITE_URL is missing in production", () => {

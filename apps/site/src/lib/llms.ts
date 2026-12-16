@@ -119,13 +119,11 @@ export function buildLlmsFull(siteUrl: string, deployEnv: string): string {
   section(`ACT 06`, [
     a6.kicker,
     a6.title,
-    a6.drop.emptyTitle,
-    a6.drop.emptySub,
-    a6.drop.zipChip,
-    a6.drop.selectedHint,
-    a6.drop.error,
-    a6.drop.success,
     a6.cta,
+    a6.waitlist.emailLabel,
+    a6.waitlist.sourceLabel,
+    a6.waitlist.submit,
+    a6.waitlist.success,
     ...a6.badges,
   ]);
   const url = new URL("/", siteUrl).toString();

@@ -2,5 +2,23 @@
   "name": "yant-site",
   "compatibility_date": "2026-12-01",
   "assets": { "not_found_handling": "404-page" },
-  "env": { "staging": { "name": "yant-site-staging" } }
+  "d1_databases": [
+    {
+      "binding": "WAITLIST_DB",
+      "database_name": "yant-wishlist",
+      "database_id": "11b8e124-60c8-47c1-be2b-ba39d6ced741"
+    }
+  ],
+  "env": {
+    "staging": {
+      "name": "yant-site-staging",
+      "d1_databases": [
+        {
+          "binding": "WAITLIST_DB",
+          "database_name": "yant-wishlist-staging",
+          "database_id": "0d142f61-1caa-4f37-a5eb-781c2a63e252"
+        }
+      ]
+    }
+  }
 }

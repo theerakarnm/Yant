@@ -141,20 +141,20 @@ export const copy = {
   act6: {
     kicker: "ACT 06",
     title: "เช็กฟรีใน 1 วัน",
-    drop: {
-      emptyTitle: "ลากไฟล์ .zip มาวางที่นี่",
-      emptySub: "หรือคลิกเพื่อเลือกไฟล์จากเครื่อง",
-      zipChip: "ZIP",
-      selectedHint: "เลือกไฟล์แล้ว คลิกเพื่อเปลี่ยนไฟล์",
-      uploading: "กำลังอัปโหลด ",
-      percent: "%",
-      // Size units were in the reference script. Copy them in when the error/success copy lands.
-      sizeKb: " KB",
-      sizeMb: " MB",
-      error: null as string | null,
-      success: null as string | null,
-    },
     cta: "สแกนโค้ดฟรีตอนนี้ (รับ Simple Report ใน 24 ชม.)",
+    // DRAFT: waitlist copy for the smoke-test mode (site-spec.md section 7, Q45).
+    waitlist: {
+      emailLabel: "อีเมล",
+      emailPlaceholder: "you@example.com",
+      sourceLabel: "รู้จักเราจากไหน",
+      sourcePlaceholder: "เช่น Google, Facebook, เพื่อนแนะนำ",
+      submit: "ลงชื่อรอใช้งาน",
+      submitting: "กำลังบันทึก...",
+      success: "บันทึกอีเมลแล้ว เราจะแจ้งให้ทราบเมื่อเปิดให้ใช้งาน",
+      error: "ส่งข้อมูลไม่สำเร็จ กรุณาลองใหม่อีกครั้ง",
+      invalidEmail: "กรุณากรอกอีเมลให้ถูกต้อง",
+      rateLimited: "ลองใหม่อีกครั้งในอีกสักครู่",
+    },
     badges: ["สแกนรอบแรกฟรี", "รองรับมาตรฐาน PDPA", "ลบโค้ดทิ้งทันที"],
   },
   footer: {
@@ -169,7 +169,18 @@ export const copy = {
 export type Copy = typeof copy;
 
 // Strings that are new in the build (not text nodes of the reference) and must be approved.
-export const NEW_COPY_KEYS = new Set(["act6.drop.sizeKb", "act6.drop.sizeMb"]);
+export const NEW_COPY_KEYS = new Set([
+  "act6.waitlist.emailLabel",
+  "act6.waitlist.emailPlaceholder",
+  "act6.waitlist.sourceLabel",
+  "act6.waitlist.sourcePlaceholder",
+  "act6.waitlist.submit",
+  "act6.waitlist.submitting",
+  "act6.waitlist.success",
+  "act6.waitlist.error",
+  "act6.waitlist.invalidEmail",
+  "act6.waitlist.rateLimited",
+]);
 
 export function copyStrings(obj: unknown, prefix = ""): { key: string; value: string }[] {
   if (typeof obj === "string") return [{ key: prefix, value: obj }];
@@ -184,4 +195,14 @@ export const allCopyStrings: string[] = [...new Set(copyStrings(copy).map((s) =>
 
 // Strings the copy inventory test tolerates from the reference and the build:
 // line numbers ("1  "), counters and odometer digits.
-export const COPY_ALLOWLIST = [/^0$/, /^\d+\s+$/];
+export const COPY_ALLOWLIST = [
+  /^0$/,
+  /^\d+\s+$/,
+  // Reference dropzone strings removed by the two-mode revision (smoke waitlist, live app link).
+  /^ลากไฟล์ \.zip มาวางที่นี่$/,
+  /^หรือคลิกเพื่อเลือกไฟล์จากเครื่อง$/,
+  /^ZIP$/,
+  /^เลือกไฟล์แล้ว คลิกเพื่อเปลี่ยนไฟล์$/,
+  /^กำลังอัปโหลด ?$/,
+  /^%$/,
+];

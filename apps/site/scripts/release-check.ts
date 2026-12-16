@@ -1,5 +1,5 @@
 // Release gate (spec steps 26, 12, 13.5). Fails a production deploy while placeholders,
-// null copy keys, the simulated upload client, a missing SITE_URL or a secret-like token remain.
+// null copy keys, a simulated upload marker, a missing SITE_URL or a secret-like token remain.
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { copy } from "../src/content/copy";
@@ -10,6 +10,8 @@ export interface ReleaseCheckOptions {
   deployEnv?: string;
   siteUrl?: string | undefined;
   copyObject?: unknown;
+  siteMode?: string;
+  appUrl?: string | undefined;
 }
 
 export interface ReleaseResult {
@@ -58,6 +60,22 @@ export function runReleaseCheck(options: ReleaseCheckOptions = {}): ReleaseResul
   const issues: string[] = [];
 
   if (deployEnv === "production" && !siteUrl) issues.push("SITE_URL is required for a production build");
+
+  const siteMode = options.siteMode ?? process.env.PUBLIC_SITE_MODE ?? "smoke";
+  if (siteMode !== "live" && siteMode !== "smoke")
+    issues.push(`PUBLIC_SITE_MODE must be live or smoke (got ${siteMode})`);
+  const appUrl = options.appUrl ?? process.env.PUBLIC_APP_URL;
+  if (siteMode === "live" && !appUrl) issues.push("PUBLIC_APP_URL is required when PUBLIC_SITE_MODE=live");
+  if (siteMode === "live" && appUrl) {
+    try {
+      const parsed = new URL(appUrl);
+      if (parsed.protocol !== "https:" && parsed.hostname !== "localhost" && parsed.hostname !== "127.0.0.1") {
+        issues.push("PUBLIC_APP_URL must use https");
+      }
+    } catch {
+      issues.push("PUBLIC_APP_URL must be a valid URL");
+    }
+  }
 
   for (const key of nullKeys(copyObject)) issues.push(`null copy key: ${key} (OPEN in site-spec.md section 17)`);
 

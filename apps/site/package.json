@@ -13,9 +13,12 @@
     "test": "bun test",
     "test:e2e": "playwright test",
     "release:check": "bun scripts/release-check.ts",
-    "deploy:staging": "CLOUDFLARE_ENV=staging DEPLOY_ENV=staging SITE_URL=$STAGING_URL astro build && wrangler deploy",
-    "deploy:prod": "DEPLOY_ENV=production SITE_URL=$PROD_URL bun run release:check && astro build && wrangler deploy",
-    "test:lighthouse": "bun scripts/lighthouse.ts"
+    "deploy:staging": "CLOUDFLARE_ENV=staging DEPLOY_ENV=staging SITE_URL=$STAGING_URL PUBLIC_SITE_MODE=${PUBLIC_SITE_MODE:-smoke} astro build && wrangler deploy -c dist/server/wrangler.json --env staging",
+    "deploy:prod": "DEPLOY_ENV=production SITE_URL=$PROD_URL PUBLIC_SITE_MODE=${PUBLIC_SITE_MODE:-smoke} astro build && DEPLOY_ENV=production SITE_URL=$PROD_URL PUBLIC_SITE_MODE=${PUBLIC_SITE_MODE:-smoke} bun run release:check && wrangler deploy -c dist/server/wrangler.json",
+    "test:lighthouse": "bun scripts/lighthouse.ts",
+    "db:migrate:local": "wrangler d1 migrations apply WAITLIST_DB --local",
+    "db:migrate:remote": "wrangler d1 migrations apply WAITLIST_DB --remote",
+    "db:migrate:staging": "wrangler d1 migrations apply WAITLIST_DB --env staging --remote"
   },
   "dependencies": {
     "@astrojs/cloudflare": "14.4.11",
@@ -23,6 +26,7 @@
     "@astrojs/sitemap": "3.7.8",
     "@fontsource/ibm-plex-sans-thai": "5.3.1",
     "@fontsource/jetbrains-mono": "5.3.1",
+    "@yant/contracts": "workspace:*",
     "astro": "7.5.2",
     "preact": "11.3.0",
     "wrangler": "4.174.0"
