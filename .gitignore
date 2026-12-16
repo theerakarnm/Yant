@@ -56,3 +56,5 @@ Thumbs.db
 # Astro / Wrangler local
 .astro/
 .wrangler/
+
+yant-landing
