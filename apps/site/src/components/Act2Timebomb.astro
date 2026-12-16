@@ -18,15 +18,19 @@ const code2 = copy.act2.code2.lines as CodeLine[];
             [copy.act2.code1, copy.act2.code2].map((code, block) => (
               <div class="m y-rise a2-code">
                 <div class="a2-file">{code.file}</div>
-                <div class="a2-codebody">
+                <div class="a2-codebody" tabindex="0">
+                  {'\n'}
                   {(block === 0 ? code1 : code2).map((line) => (
-                    <div class:list={['a2-line', line.danger && 'a2-line--flag', line.dim && 'a2-line--dim']}>
-                      <span class:list={['a2-ln', line.danger && 'a2-ln--flag', line.dim && 'a2-ln--dim']}>
-                        {`${line.n}  `}
-                      </span>
-                      <span class={line.danger ? 'a2-line--flagtext' : undefined}>{line.text}</span>
-                      {line.danger && <span class="y-blink a2-blink"></span>}
-                    </div>
+                    <>
+                      <div class:list={['a2-line', line.danger && 'a2-line--flag', line.dim && 'a2-line--dim']}>
+                        <span class:list={['a2-ln', line.danger && 'a2-ln--flag', line.dim && 'a2-ln--dim']}>
+                          {`${line.n}  `}
+                        </span>
+                        <span class={line.danger ? 'a2-line--flagtext' : undefined}>{line.text}</span>
+                        {line.danger && <span class="y-blink a2-blink"></span>}
+                      </div>
+                      {'\n'}
+                    </>
                   ))}
                 </div>
               </div>
@@ -69,7 +73,7 @@ const code2 = copy.act2.code2.lines as CodeLine[];
     background: var(--color-graphite);
     color: var(--x-e8eaf0);
     position: relative;
-    overflow: hidden;
+    overflow: clip; /* clip (not hidden) so view() timelines use the root scroll container */
   }
   .y-back {
     font-size: 200px;

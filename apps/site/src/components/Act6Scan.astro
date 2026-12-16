@@ -44,7 +44,7 @@ const badgeClass = ["y-badge y-rise", "y-badge y-b2 y-rise", "y-badge y-b3 y-ris
   .y-a6 {
     background: var(--color-white);
     position: relative;
-    overflow: hidden;
+    overflow: clip; /* clip (not hidden) so view() timelines use the root scroll container */
     scroll-margin-top: var(--layout-header-height);
   }
   .a6-pattern {

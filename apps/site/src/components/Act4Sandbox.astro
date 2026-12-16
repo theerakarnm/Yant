@@ -87,7 +87,7 @@ const particles = [1, 2, 3, 4, 5, 6];
               </div>
             </div>
           </div>
-          <div class="y-pdfm y-rise a4-pdf">
+          <div class="y-pdfm y-rise a4-pdf" aria-hidden="true">
             <div class="a4-pdfcard">
               <span class="m a4-pdfchip">{a4.pdf}</span>
               <span class="a4-pb a4-pb--1"></span>
@@ -397,7 +397,8 @@ const particles = [1, 2, 3, 4, 5, 6];
     font-size: 12px;
     font-weight: 700;
     color: var(--color-white);
-    background: var(--color-alert-red);
+    /* alertRedOnLight instead of alertRed: white on #E5484D is 3.91:1 (axe fails); this is 5.2:1 */
+    background: var(--color-alert-red-on-light);
     padding: 2px 8px;
     border-radius: 6px;
   }

@@ -70,7 +70,10 @@ export default function Dropzone({ drop, cta, maxBytes, uploadMode }: Props) {
       });
   };
 
-  const showEmpty = state.status === "empty" || (state.status === "error" && !drop.error);
+  const showEmpty =
+    state.status === "empty" ||
+    (state.status === "error" && !drop.error) ||
+    (state.status === "success" && !drop.success);
   const showSelected = state.status === "selected";
   const showUploading = state.status === "uploading";
   const showError = state.status === "error" && Boolean(drop.error);
@@ -105,6 +108,7 @@ export default function Dropzone({ drop, cta, maxBytes, uploadMode }: Props) {
           accept=".zip,application/zip"
           class="y-sr"
           id="yFile"
+          aria-label={drop.emptyTitle}
           disabled={isUploading}
           onChange={onInputChange}
         />
