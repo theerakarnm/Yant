@@ -1,11 +1,11 @@
-import type { Page } from '@playwright/test';
+import type { Page } from "@playwright/test";
 
-export const MODES: Record<string, '' | 'cine' | 'lite'> = {
-  'desktop-cine': 'cine',
-  'phone-lite': 'lite',
-  'desktop-reduced': '',
-  'phone-reduced': '',
-  'no-js': '',
+export const MODES: Record<string, "" | "cine" | "lite"> = {
+  "desktop-cine": "cine",
+  "phone-lite": "lite",
+  "desktop-reduced": "",
+  "phone-reduced": "",
+  "no-js": "",
 };
 
 export async function modeOf(page: Page): Promise<string> {
@@ -17,7 +17,12 @@ export async function waitForMode(page: Page, mode: string) {
 }
 
 /** Scroll so that the named CSS animation on the element reports progress p (0..1). */
-export async function scrollToProgress(page: Page, selector: string, animationName: string, p: number): Promise<number> {
+export async function scrollToProgress(
+  page: Page,
+  selector: string,
+  animationName: string,
+  p: number,
+): Promise<number> {
   const max = await page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight);
   const read = (y: number) =>
     page.evaluate(
@@ -30,7 +35,7 @@ export async function scrollToProgress(page: Page, selector: string, animationNa
               for (const a of el.getAnimations()) {
                 if ((a as CSSAnimation).animationName === animationName) {
                   const t = a.effect?.getComputedTiming();
-                  const prog = typeof t?.progress === 'number' ? t.progress : null;
+                  const prog = typeof t?.progress === "number" ? t.progress : null;
                   if (prog !== null) {
                     resolve(prog);
                     return;

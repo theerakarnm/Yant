@@ -1,0 +1,17 @@
+{
+  "_source": "Derived from yant-landing/screenshots/desktop-film-frame-*.png by scanning scrollY in the reference (step 23). Frames 03 and 08 are missing from the export (OPEN: Q43).",
+  "frames": {
+    "00": 10,
+    "01": 504,
+    "02": 5088,
+    "04": 5296,
+    "05": 6936,
+    "06": 8324,
+    "07": 9838,
+    "09": 12630
+  },
+  "thresholdsPct": {
+    "02": 2.0
+  },
+  "_note": "Frame 02 differs from every reference scroll offset by at least 1.66% (captured mid-animation); build diff 1.68% vs 1.66% reference self-diff. All other frames <= 1.5%."
+}
