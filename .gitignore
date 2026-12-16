@@ -52,3 +52,7 @@ temp/
 *.swp
 .DS_Store
 Thumbs.db
+
+# Astro / Wrangler local
+.astro/
+.wrangler/

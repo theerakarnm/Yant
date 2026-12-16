@@ -1,0 +1,167 @@
+/* Shared base: reset-lite, typography wrapper, layout helpers, focus, decoration.
+   Literal colours come only from tokens.css (tests/tokens.test.ts). */
+[hidden] {
+  display: none !important;
+}
+body {
+  margin: 0;
+  background: var(--color-ground-light);
+}
+.y {
+  font-family: var(--font-sans);
+  color: var(--color-ink);
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+  overflow-x: clip;
+}
+.y * {
+  box-sizing: border-box;
+}
+.y .m {
+  font-family: var(--font-mono);
+}
+.y a:focus-visible,
+.y button:focus-visible,
+.y-drop:focus-within {
+  outline: 2px solid var(--color-laser-blue);
+  outline-offset: 3px;
+}
+.y a {
+  color: inherit;
+}
+.y-wrap {
+  max-width: var(--layout-content-max);
+  margin: 0 auto;
+  padding: 0 var(--layout-side-padding);
+}
+.y-sec {
+  padding: var(--layout-section-padding) 0;
+}
+.y-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+.ck {
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--color-safe-green);
+  position: relative;
+  flex: none;
+}
+.ck::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 46%;
+  width: 26%;
+  height: 50%;
+  border: solid var(--color-white);
+  border-width: 0 2px 2px 0;
+  transform: translate(-50%, -50%) rotate(45deg);
+}
+.ck--14 {
+  width: 14px;
+  height: 14px;
+}
+.ck--22 {
+  width: 22px;
+  height: 22px;
+}
+.ck--28 {
+  width: 28px;
+  height: 28px;
+}
+.y-blink {
+  animation: yBlink 1.1s steps(2, start) infinite;
+}
+@keyframes yBlink {
+  to {
+    opacity: 0.15;
+  }
+}
+.y-glow-r {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 140%;
+  aspect-ratio: 1;
+  translate: -50% -50%;
+  background: conic-gradient(
+    from 0deg,
+    rgba(59, 130, 246, 0) 0 55%,
+    var(--color-laser-blue) 75%,
+    var(--x-9cc8ff) 84%,
+    var(--color-safe-green) 92%,
+    rgba(48, 164, 108, 0) 100%
+  );
+  animation: ySpin var(--glow-loop);
+}
+@keyframes ySpin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+@keyframes yRise {
+  from {
+    opacity: 0;
+    transform: translateY(32px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.still .y-glow-r,
+.still .y-blink {
+  animation: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .y-glow-r,
+  .y-blink {
+    animation: none;
+  }
+}
+
+/* Static fallbacks that stay hidden until their scene runs (decoration only). */
+.y-ga,
+.y-gg,
+.y-pt {
+  opacity: 0;
+}
+.y-needle {
+  transform: rotate(-21.6deg);
+}
+
+/* Pin frame shared by Acts 3-5 (cine only). */
+.cine .y-st {
+  position: sticky;
+  top: var(--layout-header-height);
+  height: calc(min(100vh, 920px) - var(--layout-header-height));
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 36px 0 28px;
+  overflow: hidden;
+}
+.cine .y-vp {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  margin: 12px 0;
+}
+
+/* Phone base rules from the reference (apply in every mode). */
+@media (max-width: 760px) {
+  .y-wrap {
+    padding: 0 var(--layout-side-padding-phone);
+  }
+  .y-sec {
+    padding: var(--layout-section-padding-phone) 0;
+  }
+}
