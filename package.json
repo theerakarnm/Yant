@@ -2,12 +2,13 @@
   "name": "yant",
   "private": true,
   "workspaces": [
-    "apps/*"
+    "apps/*",
+    "packages/*"
   ],
   "scripts": {
     "dev": "bun --filter site dev",
     "build": "bun --filter site build",
-    "lint": "biome check apps/site scripts",
+    "lint": "biome check apps/site scripts packages",
     "typecheck": "bun --filter site typecheck",
     "test": "bun --filter site test",
     "deps:check": "bun scripts/deps-check.ts"

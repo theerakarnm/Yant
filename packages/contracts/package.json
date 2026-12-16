@@ -1,0 +1,11 @@
+{
+  "name": "@yant/contracts",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./waitlist": "./src/waitlist.ts"
+  },
+  "dependencies": {
+    "zod": "^4.3.6"
+  }
+}

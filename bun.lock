@@ -16,6 +16,7 @@
         "@astrojs/sitemap": "3.7.8",
         "@fontsource/ibm-plex-sans-thai": "5.3.1",
         "@fontsource/jetbrains-mono": "5.3.1",
+        "@yant/contracts": "workspace:*",
         "astro": "7.5.2",
         "preact": "11.3.0",
         "wrangler": "4.174.0",
@@ -31,6 +32,12 @@
         "pngjs": "7.0.0",
         "sharp": "0.35.6",
         "typescript": "6.0.3",
+      },
+    },
+    "packages/contracts": {
+      "name": "@yant/contracts",
+      "dependencies": {
+        "zod": "^4.3.6",
       },
     },
   },
@@ -486,6 +493,8 @@
     "@vscode/emmet-helper": ["@vscode/emmet-helper@2.11.0", "", { "dependencies": { "emmet": "^2.4.3", "jsonc-parser": "^2.3.0", "vscode-languageserver-textdocument": "^1.0.1", "vscode-languageserver-types": "^3.15.1", "vscode-uri": "^3.0.8" } }, "sha512-QLxjQR3imPZPQltfbWRnHU6JecWTF1QSWhx3GAKQpslx7y3Dp6sIIXhKjiUJ/BR9FX8PVthjr9PD6pNwOJfAzw=="],
 
     "@vscode/l10n": ["@vscode/l10n@0.0.18", "", {}, "sha512-KYSIHVmslkaCDyw013pphY+d7x1qV8IZupYfeIfzNA+nsaWHbn5uPuQRvdRFsa9zFzGeudPuoGoZ1Op4jrJXIQ=="],
+
+    "@yant/contracts": ["@yant/contracts@workspace:packages/contracts"],
 
     "abort-controller": ["abort-controller@3.0.0", "", { "dependencies": { "event-target-shim": "^5.0.0" } }, "sha512-h8lQ8tacZYnR3vNQTgibj+tODHI5/+l06Au2Pcriv/Gmet0eaj4TwWH41sO9wnHDiQsEj19q0drzdWdeAHtweg=="],
 
