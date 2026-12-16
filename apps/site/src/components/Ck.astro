@@ -1,0 +1,8 @@
+---
+interface Props {
+  size?: 14 | 16 | 22 | 28;
+}
+const { size = 16 } = Astro.props;
+---
+
+<span class:list={['ck', size !== 16 && `ck--${size}`]} aria-hidden="true"></span>

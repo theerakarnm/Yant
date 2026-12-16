@@ -138,6 +138,13 @@ body {
   transform: rotate(-21.6deg);
 }
 
+/* Lite (phone) fade-up, from the reference. */
+.lite .y-rise {
+  animation: yRise linear both;
+  animation-timeline: view();
+  animation-range: entry 0% entry 70%;
+}
+
 /* Pin frame shared by Acts 3-5 (cine only). */
 .cine .y-st {
   position: sticky;

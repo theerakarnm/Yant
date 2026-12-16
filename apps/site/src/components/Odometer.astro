@@ -1,0 +1,53 @@
+---
+import { copy } from "../content/copy";
+
+interface Props {
+  digits: [number, number, number, number] | number[];
+  srText: string;
+}
+const { digits, srText } = Astro.props;
+const { strip, comma } = copy.act3.odometer;
+---
+
+<span class="y-sr">{srText}</span>
+<span class="y-odorow" aria-hidden="true">
+  <span class="y-wh"><span class="y-odo" data-d={digits[0]}>{strip}</span></span>
+  <span class="y-com">{comma}</span>
+  <span class="y-wh"><span class="y-odo" data-d={digits[1]}>{strip}</span></span>
+  <span class="y-wh"><span class="y-odo" data-d={digits[2]}>{strip}</span></span>
+  <span class="y-wh"><span class="y-odo" data-d={digits[3]}>{strip}</span></span>
+</span>
+
+<style>
+  .y-odorow {
+    display: inline-flex;
+    align-items: flex-start;
+  }
+  .y-wh {
+    display: block;
+    height: 1em;
+    overflow: hidden;
+  }
+  .y-com {
+    display: block;
+    height: 1em;
+    line-height: 1em;
+  }
+  .y-odo {
+    display: block;
+    width: 1ch;
+    white-space: normal;
+    word-break: break-all;
+    line-height: 1em;
+    transform: translateY(calc(var(--d) * -1em));
+  }
+  .y-odo[data-d='15'] {
+    --d: 15;
+  }
+  .y-odo[data-d='16'] {
+    --d: 16;
+  }
+  .y-odo[data-d='10'] {
+    --d: 10;
+  }
+</style>

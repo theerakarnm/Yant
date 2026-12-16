@@ -1,0 +1,81 @@
+---
+// Sample report gauge (static decoration). Numbers live in Act5 as real text.
+---
+
+<div class="a5-gauge" aria-hidden="true">
+  <svg width="220" height="128" viewBox="0 0 240 140">
+    <path
+      class="a5-arc a5-arctrack"
+      d="M20 120 A100 100 0 0 1 220 120"
+      fill="none"
+      stroke-width="18"
+      stroke-linecap="round"
+      pathLength="100"></path>
+    <path
+      class="a5-arc y-gr"
+      d="M20 120 A100 100 0 0 1 220 120"
+      fill="none"
+      stroke-width="18"
+      stroke-linecap="round"
+      pathLength="100"
+      stroke-dasharray="38 100"></path>
+    <path
+      class="a5-arc y-ga"
+      d="M20 120 A100 100 0 0 1 220 120"
+      fill="none"
+      stroke-width="18"
+      stroke-linecap="round"
+      pathLength="100"
+      stroke-dasharray="65 100"></path>
+    <path
+      class="a5-arc y-gg"
+      d="M20 120 A100 100 0 0 1 220 120"
+      fill="none"
+      stroke-width="18"
+      stroke-linecap="round"
+      pathLength="100"
+      stroke-dasharray="94 100"></path>
+  </svg>
+  <div class="y-needle a5-needle"></div>
+  <div class="a5-hub"></div>
+</div>
+
+<style>
+  .a5-gauge {
+    position: relative;
+    width: 220px;
+    height: 128px;
+    flex: none;
+  }
+  .a5-arctrack {
+    stroke: var(--x-e9edf3);
+  }
+  .a5-arc.y-gr {
+    stroke: var(--color-alert-red);
+  }
+  .a5-arc.y-ga {
+    stroke: var(--color-amber);
+  }
+  .a5-arc.y-gg {
+    stroke: var(--color-safe-green);
+  }
+  .a5-needle {
+    position: absolute;
+    left: 109px;
+    bottom: 18px;
+    width: 2px;
+    height: 74px;
+    background: var(--color-navy);
+    border-radius: 2px;
+    transform-origin: 50% 100%;
+  }
+  .a5-hub {
+    position: absolute;
+    left: 104px;
+    bottom: 13px;
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: var(--color-navy);
+  }
+</style>

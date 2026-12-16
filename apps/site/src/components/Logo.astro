@@ -1,0 +1,32 @@
+---
+import { Image } from "astro:assets";
+import lockupWhite from "../assets/logos/yant-lockup-white.png";
+import logotype from "../assets/logos/yant-logotype.png";
+
+interface Props {
+  variant: "logotype" | "lockupWhite";
+  height: number;
+  alt: string;
+  priority?: boolean;
+}
+const { variant, height, alt, priority = false } = Astro.props;
+const src = variant === "lockupWhite" ? lockupWhite : logotype;
+---
+
+<Image
+  class="y-logo"
+  src={src}
+  alt={alt}
+  height={height}
+  densities={[1, 2]}
+  format="webp"
+  loading={priority ? 'eager' : 'lazy'}
+  fetchpriority={priority ? 'high' : undefined}
+/>
+
+<style>
+  .y-logo {
+    display: block;
+    width: auto;
+  }
+</style>
