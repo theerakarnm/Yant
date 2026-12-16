@@ -21,7 +21,7 @@ export default defineConfig({
   scopedStyleStrategy: 'where',
   build: { inlineStylesheets: 'never' },
   markdown: { syntaxHighlight: false },
-  vite: { build: { assetsInlineLimit: 0 } },
+  vite: { build: { assetsInlineLimit: 0 }, define: { __DEPLOY_ENV__: JSON.stringify(deployEnv) } },
   security: {
     csp: {
       directives: [
