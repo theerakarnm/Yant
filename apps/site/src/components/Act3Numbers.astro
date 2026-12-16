@@ -154,6 +154,124 @@ const { stat1, stat2, stat3, stat4 } = copy.act3;
     line-height: 1.7;
     color: var(--color-on-dark-muted);
   }
+  /* Motion (cine only; the pinned track). */
+  :global(.cine) .y-a3 {
+    padding: 0;
+  }
+  :global(.cine) .y-pin3 {
+    height: var(--pin-a3);
+    view-timeline-name: --a3;
+  }
+  :global(.cine) .y-a3 .y-vp {
+    margin: 40px 0;
+  }
+  :global(.cine) .y-a3-track {
+    max-width: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    width: 400%;
+    height: 100%;
+    gap: 0;
+    animation: yTrack linear both;
+    animation-timeline: --a3;
+    animation-range: contain 0% contain 100%;
+  }
+  :global(.cine) .y-a3-p {
+    width: 25%;
+    flex: none;
+    border: 0;
+    background: none;
+    align-items: center;
+    text-align: center;
+    min-height: 0;
+    padding: 0 8%;
+  }
+  :global(.cine) .a3-num {
+    font-size: var(--type-stat-size-film);
+  }
+  @keyframes yTrack {
+    0%,
+    14% {
+      transform: translateX(0);
+    }
+    30%,
+    44% {
+      transform: translateX(-25%);
+    }
+    60%,
+    74% {
+      transform: translateX(-50%);
+    }
+    90%,
+    100% {
+      transform: translateX(-75%);
+    }
+  }
+  :global(.cine) .y-a3 :global(.y-odo) {
+    animation: yOdo linear both;
+    animation-timeline: --a3;
+    animation-range: contain 0% contain 12%;
+  }
+  @keyframes yOdo {
+    from {
+      transform: translateY(0);
+    }
+    to {
+      transform: translateY(calc(var(--d) * -1em));
+    }
+  }
+  :global(.cine) .y-slam {
+    animation: ySlam linear both;
+    animation-timeline: --a3;
+    animation-range: contain 18% contain 30%;
+  }
+  @keyframes ySlam {
+    0% {
+      transform: scale(1.9);
+      opacity: 0.15;
+    }
+    80% {
+      transform: scale(0.97);
+      opacity: 1;
+    }
+    100% {
+      transform: none;
+      opacity: 1;
+    }
+  }
+  :global(.cine) .y-popn {
+    animation: yPopN linear both;
+    animation-timeline: --a3;
+    animation-range: contain 48% contain 60%;
+  }
+  @keyframes yPopN {
+    0% {
+      transform: scale(0.4);
+      opacity: 0.15;
+    }
+    70% {
+      transform: scale(1.08);
+      opacity: 1;
+    }
+    100% {
+      transform: none;
+      opacity: 1;
+    }
+  }
+  :global(.cine) .y-ringc {
+    animation: yRing linear both;
+    animation-timeline: --a3;
+    animation-range: contain 78% contain 94%;
+  }
+  @keyframes yRing {
+    from {
+      stroke-dashoffset: 63;
+    }
+    to {
+      stroke-dashoffset: 0;
+    }
+  }
   @media (max-width: 760px) {
     .y-a3-track {
       grid-template-columns: minmax(0, 1fr);
