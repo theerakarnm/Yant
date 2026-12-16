@@ -14,7 +14,8 @@
     "test:e2e": "playwright test",
     "release:check": "bun scripts/release-check.ts",
     "deploy:staging": "CLOUDFLARE_ENV=staging DEPLOY_ENV=staging SITE_URL=$STAGING_URL astro build && wrangler deploy",
-    "deploy:prod": "DEPLOY_ENV=production SITE_URL=$PROD_URL bun run release:check && astro build && wrangler deploy"
+    "deploy:prod": "DEPLOY_ENV=production SITE_URL=$PROD_URL bun run release:check && astro build && wrangler deploy",
+    "test:lighthouse": "bun scripts/lighthouse.ts"
   },
   "dependencies": {
     "@astrojs/cloudflare": "14.4.11",
@@ -32,6 +33,7 @@
     "@playwright/test": "1.66.0",
     "@types/bun": "1.4.5",
     "@types/pngjs": "^6.0.5",
+    "lighthouse": "13.8.0",
     "pixelmatch": "8.0.0",
     "pngjs": "7.0.0",
     "sharp": "0.35.6",
