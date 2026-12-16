@@ -1,0 +1,48 @@
+---
+import { Font } from "astro:assets";
+import modeSwitchSrc from "../scripts/mode-switch.js?raw";
+import "../styles/tokens.css";
+import "../styles/base.css";
+
+interface Props {
+  title: string;
+  description: string;
+  canonicalPath?: string;
+  noindex?: boolean;
+}
+
+const { title, description, canonicalPath = "/", noindex = false } = Astro.props;
+const site = Astro.site ?? new URL("http://localhost:4321");
+const canonical = new URL(canonicalPath, site).toString();
+const isProd = (process.env.DEPLOY_ENV ?? "development") === "production";
+const robots = noindex || !isProd ? "noindex,nofollow" : "index,follow,max-image-preview:large";
+---
+
+<!doctype html>
+<html lang="th">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <link rel="canonical" href={canonical} />
+    <meta name="robots" content={robots} />
+    <script is:inline set:html={modeSwitchSrc} />
+    <Font
+      cssVariable="--astro-font-sans"
+      preload={[
+        { subset: 'thai', weight: '700', style: 'normal' },
+        { subset: 'latin', weight: '700', style: 'normal' },
+        { subset: 'thai', weight: '400', style: 'normal' },
+      ]}
+    />
+    <Font cssVariable="--astro-font-mono" />
+  </head>
+  <body>
+    <div class="y" id="yRoot">
+      <slot name="header" />
+      <main id="main"><slot /></main>
+      <slot name="footer" />
+    </div>
+  </body>
+</html>

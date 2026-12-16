@@ -1,22 +1,9 @@
 ---
-import { Font } from "astro:assets";
-import "../styles/tokens.css";
-import "../styles/base.css";
+import { copy } from "../content/copy";
+import { seo } from "../content/seo";
+import BaseLayout from "../layouts/BaseLayout.astro";
 ---
 
-<html lang="th">
-  <head>
-    <meta charset="utf-8" />
-    <title>YANT Project</title>
-    <Font
-      cssVariable="--astro-font-sans"
-      preload={[
-        { subset: 'thai', weight: '700', style: 'normal' },
-        { subset: 'latin', weight: '700', style: 'normal' },
-        { subset: 'thai', weight: '400', style: 'normal' },
-      ]}
-    />
-    <Font cssVariable="--astro-font-mono" />
-  </head>
-  <body></body>
-</html>
+<BaseLayout title={copy.meta.title} description={seo.description}>
+  <h1>{copy.meta.title}</h1>
+</BaseLayout>

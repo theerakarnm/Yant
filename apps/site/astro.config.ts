@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import cloudflare from '@astrojs/cloudflare';
 import preact from '@astrojs/preact';
 import { defineConfig, fontProviders } from 'astro/config';
@@ -5,6 +7,10 @@ import { defineConfig, fontProviders } from 'astro/config';
 const deployEnv = process.env.DEPLOY_ENV ?? 'development';
 const siteUrl = process.env.SITE_URL ?? (deployEnv === 'production' ? undefined : 'http://localhost:4321');
 if (!siteUrl) throw new Error('SITE_URL is required when DEPLOY_ENV=production');
+
+// The head mode script is is:inline, so Astro does not hash it automatically (astro issue #18915).
+const modeSwitch = readFileSync(new URL('./src/scripts/mode-switch.js', import.meta.url), 'utf8');
+const modeSwitchHash = `sha256-${createHash('sha256').update(modeSwitch).digest('base64')}`;
 
 export default defineConfig({
   site: siteUrl,
@@ -15,6 +21,22 @@ export default defineConfig({
   scopedStyleStrategy: 'where',
   build: { inlineStylesheets: 'never' },
   vite: { build: { assetsInlineLimit: 0 } },
+  security: {
+    csp: {
+      directives: [
+        "default-src 'self'",
+        "img-src 'self'",
+        "font-src 'self'",
+        "connect-src 'self'",
+        "base-uri 'self'",
+        "form-action 'self'",
+        "object-src 'none'",
+        "frame-src 'none'",
+        "manifest-src 'self'",
+      ],
+      scriptDirective: { hashes: [modeSwitchHash] },
+    },
+  },
   fonts: [
     {
       provider: fontProviders.fontsource(),
