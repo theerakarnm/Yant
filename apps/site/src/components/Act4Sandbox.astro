@@ -1,0 +1,463 @@
+---
+import { copy } from "../content/copy";
+
+const a4 = copy.act4;
+const chipClass = ["y-chip", "y-chip y-c2", "y-chip y-c3"];
+const particles = [1, 2, 3, 4, 5, 6];
+---
+
+<section id="act4" class="y-a4 y-sec">
+  <svg class="a4-pattern" aria-hidden="true">
+    <defs>
+      <pattern id="yantp" width="180" height="180" patternUnits="userSpaceOnUse">
+        <g fill="none" stroke="currentColor" stroke-width="1">
+          <circle cx="90" cy="90" r="62"></circle>
+          <circle cx="90" cy="90" r="40"></circle>
+          <path d="M90 20 160 90 90 160 20 90Z"></path>
+          <path d="M90 0V180M0 90H180"></path>
+          <path d="M62 62H118V118H62Z"></path>
+        </g>
+      </pattern>
+    </defs>
+    <rect width="100%" height="100%" fill="url(#yantp)"></rect>
+  </svg>
+  <div class="y-pin4">
+    <div class="y-st">
+      <div class="y-wrap a4-wrap">
+        <div class="a4-head">
+          <p class="m a4-kicker">{a4.kicker}</p>
+          <h2 class="y-h2">{a4.title}</h2>
+        </div>
+        <div class="y-pipe">
+          <div class="a4-sandbox">
+            <div class="y-frame a4-frame"></div>
+            <div class="a4-frame-in">
+              <div class="a4-lock">
+                <svg
+                  width="20"
+                  height="20"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.6"
+                  stroke-linecap="round"
+                  aria-hidden="true">
+                  <rect x="4" y="10" width="16" height="11" rx="2"></rect>
+                  <path d="M8 10V7a4 4 0 0 1 8 0v3"></path>
+                </svg>{a4.sandboxLabel}
+              </div>
+              <div class="y-track a4-track">
+                <div class="a4-rail"></div>
+                <div class="y-fill a4-fill"></div>
+                <div class="y-beamw a4-beam"><span class="a4-beamdot"></span></div>
+              </div>
+              <div class="y-steps a4-steps">
+                <div class="y-rise a4-step a4-step--zip">
+                  <div class="y-gone">
+                    <div class="y-zipm a4-zip">
+                      <svg width="64" height="76" viewBox="0 0 64 76" fill="none" aria-hidden="true">
+                        <path
+                          class="a4-zp1"
+                          d="M6 4h36l16 16v50a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z"
+                          fill-opacity="0.16"></path>
+                        <path class="a4-zp2" d="M42 4v16h16"></path>
+                        <path class="a4-zp2" d="M22 10h6M22 18h6M22 26h6M22 34h6"></path>
+                        <rect class="a4-zp2" x="19" y="42" width="12" height="12" rx="2"></rect>
+                      </svg>
+                      <span class="m a4-ziptxt">{a4.zip}</span>
+                    </div>
+                  </div>
+                  {particles.map((p) => <span class="y-pt a4-pt" data-p={p}></span>)}
+                </div>
+                <div class="y-rise a4-step">
+                  <div class="y-g1 a4-glow"></div>
+                  <span class="m a4-stepkicker">{a4.cp1.kicker}</span>
+                  <span class="a4-steptitle">{a4.cp1.title}</span>
+                  <div class="a4-chips">
+                    {a4.cp1.chips.map((chip, i) => <span class:list={['m a4-chip', chipClass[i]]}>{chip}</span>)}
+                  </div>
+                </div>
+                <div class="y-rise a4-step">
+                  <div class="y-g2 a4-glow"></div>
+                  <span class="m a4-stepkicker">{a4.cp2.kicker}</span>
+                  <span class="a4-steptitle">{a4.cp2.title}</span>
+                  <div class="a4-chipwrap"><span class="m a4-chip a4-chip--white y-chip y-c4">{a4.cp2.chip}</span></div>
+                  <span class="a4-desc">{a4.cp2.desc}</span>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="y-pdfm y-rise a4-pdf">
+            <div class="a4-pdfcard">
+              <span class="m a4-pdfchip">{a4.pdf}</span>
+              <span class="a4-pb a4-pb--1"></span>
+              <span class="a4-pb a4-pb--2"></span>
+              <span class="a4-pb a4-pb--3"></span>
+              <span class="a4-pb a4-pb--4"></span>
+              <span class="a4-pdfd"></span>
+            </div>
+          </div>
+        </div>
+        <div class="y-delm a4-del">
+          <svg
+            class="a4-trash"
+            width="26"
+            height="26"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true">
+            <path d="M4 7h16"></path>
+            <path d="M9 7V4h6v3"></path>
+            <path d="M6 7l1 13h10l1-13"></path>
+          </svg>{a4.deleteLine}
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<style>
+  .y-a4 {
+    background: var(--color-navy);
+    color: var(--color-white);
+    position: relative;
+    overflow: clip;
+  }
+  .a4-pattern {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    color: rgba(255, 255, 255, 0.06);
+  }
+  .y-pin4 {
+    position: relative;
+  }
+  .a4-wrap {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: 36px;
+  }
+  .a4-kicker {
+    margin: 0 0 8px;
+    font-size: var(--type-act-kicker-size);
+    letter-spacing: var(--type-act-kicker-letter-spacing);
+    color: var(--x-8fb6ff);
+  }
+  .y-h2 {
+    margin: 0;
+    font-size: var(--type-act-title-size);
+    line-height: var(--type-act-title-line-height);
+    font-weight: var(--type-act-title-weight);
+  }
+  .y-pipe {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 190px;
+    gap: 36px;
+    align-items: center;
+  }
+  .a4-sandbox {
+    position: relative;
+    border-radius: var(--radius-sandbox);
+    padding: 28px;
+  }
+  .a4-frame {
+    position: absolute;
+    inset: 0;
+    border-radius: var(--radius-sandbox);
+    border: 1.5px solid rgba(143, 182, 255, 0.45);
+    background: rgba(255, 255, 255, 0.04);
+    box-shadow: inset 0 0 60px rgba(59, 130, 246, 0.12);
+  }
+  .a4-frame-in {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+  }
+  .a4-lock {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 17px;
+    font-weight: 600;
+    color: var(--x-dce6f8);
+  }
+  .y-track {
+    position: relative;
+    height: 14px;
+  }
+  .a4-rail {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 6px;
+    height: 2px;
+    background: rgba(255, 255, 255, 0.14);
+  }
+  .y-fill {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 6px;
+    height: 2px;
+    background: var(--color-laser-blue);
+    transform-origin: left;
+    box-shadow: 0 0 10px var(--color-laser-blue);
+  }
+  .y-beamw {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 0;
+    height: 14px;
+    transform: translateX(100%);
+  }
+  .a4-beamdot {
+    position: absolute;
+    left: -7px;
+    top: 0;
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: var(--x-cfe2ff);
+    box-shadow:
+      0 0 0 4px rgba(59, 130, 246, 0.35),
+      0 0 24px 6px var(--color-laser-blue);
+  }
+  .y-steps {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 20px;
+  }
+  .a4-step {
+    position: relative;
+    border-radius: var(--radius-card);
+    background: rgba(255, 255, 255, 0.05);
+    padding: 22px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-height: 200px;
+  }
+  .a4-step--zip {
+    align-items: center;
+    justify-content: center;
+  }
+  .a4-zip {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+  }
+  .a4-zp1 {
+    fill: var(--color-amber);
+    stroke: var(--color-amber);
+    stroke-width: 2;
+  }
+  .a4-zp2 {
+    stroke: var(--color-amber);
+    stroke-width: 2;
+  }
+  .a4-ziptxt {
+    font-size: 18px;
+    font-weight: 700;
+    color: var(--x-ffd58a);
+  }
+  .a4-pt {
+    position: absolute;
+    border-radius: 2px;
+  }
+  .a4-pt[data-p='1'] {
+    left: 30%;
+    top: 30%;
+    width: 6px;
+    height: 6px;
+    background: var(--color-amber);
+    --x: -70px;
+    --y: -60px;
+  }
+  .a4-pt[data-p='2'] {
+    left: 60%;
+    top: 28%;
+    width: 5px;
+    height: 5px;
+    background: var(--x-ffd58a);
+    --x: 60px;
+    --y: -80px;
+  }
+  .a4-pt[data-p='3'] {
+    left: 45%;
+    top: 50%;
+    width: 7px;
+    height: 7px;
+    background: var(--color-amber);
+    --x: -30px;
+    --y: -110px;
+  }
+  .a4-pt[data-p='4'] {
+    left: 55%;
+    top: 60%;
+    width: 4px;
+    height: 4px;
+    background: var(--x-8fb6ff);
+    --x: 80px;
+    --y: 30px;
+  }
+  .a4-pt[data-p='5'] {
+    left: 35%;
+    top: 65%;
+    width: 5px;
+    height: 5px;
+    background: var(--x-ffd58a);
+    --x: -90px;
+    --y: 40px;
+  }
+  .a4-pt[data-p='6'] {
+    left: 50%;
+    top: 40%;
+    width: 6px;
+    height: 6px;
+    background: var(--x-8fb6ff);
+    --x: 20px;
+    --y: -140px;
+  }
+  .a4-glow {
+    position: absolute;
+    inset: 0;
+    border-radius: var(--radius-card);
+    border: 1.5px solid var(--color-laser-blue);
+    box-shadow: 0 0 30px rgba(59, 130, 246, 0.35);
+  }
+  .a4-stepkicker {
+    position: relative;
+    font-size: 12px;
+    letter-spacing: 0.12em;
+    color: var(--x-8fb6ff);
+  }
+  .a4-steptitle {
+    position: relative;
+    font-size: 22px;
+    font-weight: 600;
+  }
+  .a4-chips {
+    position: relative;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 6px;
+  }
+  .a4-chip {
+    font-size: 14px;
+    padding: 6px 12px;
+    border-radius: var(--radius-pill);
+    background: rgba(59, 130, 246, 0.18);
+    border: 1px solid rgba(143, 182, 255, 0.4);
+    color: var(--x-dce6f8);
+  }
+  .a4-chip--white {
+    display: inline-block;
+    background: var(--color-white);
+    color: var(--color-navy);
+    font-weight: 700;
+    border: 0;
+  }
+  .a4-chipwrap {
+    position: relative;
+    margin-top: 6px;
+  }
+  .a4-desc {
+    position: relative;
+    font-size: 15px;
+    line-height: 1.6;
+    color: var(--color-on-navy-muted);
+  }
+  .y-pdfm {
+    display: flex;
+    justify-content: center;
+  }
+  .a4-pdfcard {
+    width: 170px;
+    background: var(--color-white);
+    color: var(--color-navy);
+    border-radius: 14px;
+    padding: 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    box-shadow: 0 30px 60px -20px rgba(0, 0, 0, 0.6);
+  }
+  .a4-pdfchip {
+    align-self: flex-start;
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--color-white);
+    background: var(--color-alert-red);
+    padding: 2px 8px;
+    border-radius: 6px;
+  }
+  .a4-pb {
+    display: block;
+  }
+  .a4-pb--1 {
+    height: 8px;
+    width: 80%;
+    border-radius: 4px;
+    background: var(--color-navy);
+  }
+  .a4-pb--2 {
+    height: 6px;
+    width: 100%;
+    border-radius: 3px;
+    background: var(--x-dce2ec);
+  }
+  .a4-pb--3 {
+    height: 6px;
+    width: 90%;
+    border-radius: 3px;
+    background: var(--x-dce2ec);
+  }
+  .a4-pb--4 {
+    height: 6px;
+    width: 70%;
+    border-radius: 3px;
+    background: var(--x-dce2ec);
+  }
+  .a4-pdfd {
+    height: 30px;
+    width: 30px;
+    border-radius: 50%;
+    border: 4px solid var(--color-safe-green);
+    margin-top: 4px;
+  }
+  .a4-del {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 24px;
+    font-weight: 600;
+    color: var(--color-white);
+  }
+  .a4-trash {
+    stroke: var(--color-safe-green);
+  }
+  @media (max-width: 760px) {
+    .y-pipe {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .y-steps {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .y-track {
+      display: none;
+    }
+    .y-h2 {
+      font-size: var(--type-act-title-size-phone);
+    }
+  }
+</style>
