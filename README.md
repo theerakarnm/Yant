@@ -38,6 +38,8 @@ bun run images:sandbox        # build the scanner sandbox image
 bun dev                       # web :3000, api :8787, worker
 ```
 
+The landing page in `apps/site` is independent: run it alone with `bun --filter site dev`. It needs no database, queue or API key.
+
 ## How it works
 
 ```
@@ -59,6 +61,7 @@ Read [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for the full picture and [`d
 
 ```
 apps/
+  site/       public landing page (marketing only, no auth, no job data)
   web/        Next.js customer and admin UI
   api/        Bun + Hono HTTP API
   worker/     orchestrator and queue consumers

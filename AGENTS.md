@@ -10,7 +10,8 @@ YANT audits vibe-coded web apps. A job moves through stages (Basic: B0-B5, Full:
 
 ```bash
 bun install                 # install all workspaces
-bun dev                     # web + api + worker (needs Postgres and MinIO from deploy/docker-compose.yml)
+bun dev                     # web + api + worker
+bun --filter site dev       # landing page only, no Postgres or MinIO needed (needs Postgres and MinIO from deploy/docker-compose.yml)
 bun run lint                # biome
 bun run typecheck           # tsc --noEmit across workspaces
 bun test                    # unit tests, no Docker, no network
@@ -32,6 +33,7 @@ Run `lint`, `typecheck`, `test` and `deps:check` before you say a task is done. 
 | A database table or query | `packages/db` | `apps/*` directly |
 | An AI prompt or its output schema | `packages/ai/prompts`, `packages/ai/schemas` | inline strings in the worker |
 | Report layout | `packages/report/templates` | the worker or the API |
+| Landing page, marketing copy, public pricing text | `apps/site` | `apps/web` |
 | A Semgrep rule | `rules/semgrep/` with tests | a scanner adapter |
 
 ## Hard rules
@@ -44,7 +46,8 @@ Run `lint`, `typecheck`, `test` and `deps:check` before you say a task is done. 
 6. **Network is denied by default.** A stage gets network only through its manifest (`network: "none" | "registry" | "osv" | "anthropic"`). Do not widen a manifest without an ADR.
 7. **Reports read only `ReportModel`.** Templates never import `db` or receive raw `Finding[]`. Tier-based redaction (Basic hides file, line and fix) happens in the builder on the server, never with CSS.
 8. **No real secrets anywhere.** Fixtures use the fake formats in `fixtures/README.md`. Never paste a real key, token or connection string into code, tests, docs or commit messages.
-9. **Pin scanner versions.** Tool versions live in `images/sandbox/Dockerfile` and in each `manifest.json`; keep them in sync. A version bump must pass `test:golden`.
+9. **`apps/site` is public and standalone.** It imports no `packages/db`, `packages/queue` or `packages/sandbox`, reads no job or customer data, and holds no secrets. Any call to the API goes through a contract in `packages/contracts`. Marketing claims must match what Basic and Full actually do (see README table).
+10. **Pin scanner versions.** Tool versions live in `images/sandbox/Dockerfile` and in each `manifest.json`; keep them in sync. A version bump must pass `test:golden`.
 
 ## Adding a scanner (checklist)
 
