@@ -1,0 +1,32 @@
+{
+  "name": "site",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.23.4"
+  },
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build",
+    "preview": "astro preview",
+    "typecheck": "astro check",
+    "test": "bun test",
+    "test:e2e": "playwright test",
+    "release:check": "bun scripts/release-check.ts",
+    "deploy:staging": "CLOUDFLARE_ENV=staging DEPLOY_ENV=staging SITE_URL=$STAGING_URL astro build && wrangler deploy",
+    "deploy:prod": "DEPLOY_ENV=production SITE_URL=$PROD_URL bun run release:check && astro build && wrangler deploy"
+  },
+  "dependencies": {
+    "@astrojs/cloudflare": "14.4.11",
+    "@astrojs/preact": "6.1.7",
+    "@fontsource/ibm-plex-sans-thai": "5.3.1",
+    "@fontsource/jetbrains-mono": "5.3.1",
+    "astro": "7.5.2",
+    "preact": "11.3.0",
+    "wrangler": "4.174.0"
+  },
+  "devDependencies": {
+    "@astrojs/check": "0.9.12",
+    "typescript": "6.0.3"
+  }
+}
