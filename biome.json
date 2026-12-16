@@ -1,8 +1,28 @@
 {
   "$schema": "https://biomejs.dev/schemas/2.6.11/schema.json",
   "files": {
-    "includes": ["apps/site/src/**", "apps/site/scripts/**", "apps/site/tests/**", "apps/site/e2e/**", "scripts/**", "*.json"]
+    "includes": [
+      "apps/site/src/**",
+      "apps/site/scripts/**",
+      "apps/site/tests/**",
+      "apps/site/e2e/**",
+      "scripts/**",
+      "*.json",
+      "!apps/site/src/styles/tokens.json",
+      "!apps/site/src/styles/tokens.extra.json",
+      "!apps/site/src/styles/tokens.css"
+    ]
   },
-  "formatter": { "enabled": true, "indentStyle": "space", "indentWidth": 2, "lineWidth": 120 },
-  "linter": { "enabled": true, "rules": { "recommended": true } }
+  "formatter": {
+    "enabled": true,
+    "indentStyle": "space",
+    "indentWidth": 2,
+    "lineWidth": 120
+  },
+  "linter": {
+    "enabled": true,
+    "rules": {
+      "recommended": true
+    }
+  }
 }
