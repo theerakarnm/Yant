@@ -10,7 +10,8 @@
       "*.json",
       "!apps/site/src/styles/tokens.json",
       "!apps/site/src/styles/tokens.extra.json",
-      "!apps/site/src/styles/tokens.css"
+      "!apps/site/src/styles/tokens.css",
+      "!apps/site/src/scripts/mode-switch.js"
     ]
   },
   "formatter": {

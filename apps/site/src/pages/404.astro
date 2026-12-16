@@ -1,0 +1,29 @@
+---
+import Footer from "../components/Footer.astro";
+import Header from "../components/Header.astro";
+import { copy } from "../content/copy";
+import { seo } from "../content/seo";
+import BaseLayout from "../layouts/BaseLayout.astro";
+---
+
+<BaseLayout title={copy.meta.title} description={seo.description} canonicalPath="/404" noindex>
+  <Header slot="header" />
+  <section class="y-sec nf">
+    <div class="y-wrap">
+      <h1 class="nf-title">{copy.notFound.title ?? ''}</h1>
+    </div>
+  </section>
+  <Footer slot="footer" />
+</BaseLayout>
+
+<style>
+  .nf {
+    background: var(--color-ground-light);
+  }
+  .nf-title {
+    margin: 0;
+    font-size: var(--type-act-title-size);
+    line-height: var(--type-act-title-line-height);
+    font-weight: var(--type-act-title-weight);
+  }
+</style>

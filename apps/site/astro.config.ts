@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import cloudflare from '@astrojs/cloudflare';
 import preact from '@astrojs/preact';
+import sitemap from '@astrojs/sitemap';
 import { defineConfig, fontProviders } from 'astro/config';
 
 const deployEnv = process.env.DEPLOY_ENV ?? 'development';
@@ -16,7 +17,7 @@ export default defineConfig({
   site: siteUrl,
   output: 'static',
   adapter: cloudflare({ imageService: 'compile' }),
-  integrations: [preact()],
+  integrations: [preact(), sitemap()],
   session: false,
   scopedStyleStrategy: 'where',
   build: { inlineStylesheets: 'never' },
