@@ -10,9 +10,10 @@ import Header from "../components/Header.astro";
 import { copy } from "../content/copy";
 import { seo } from "../content/seo";
 import BaseLayout from "../layouts/BaseLayout.astro";
+import { buildJsonLd } from "../lib/jsonld";
 ---
 
-<BaseLayout title={copy.meta.title} description={seo.description}>
+<BaseLayout title={copy.meta.title} description={seo.description} jsonLd={buildJsonLd(Astro.site!.toString())}>
   <Header slot="header" />
   <Act1Hero />
   <Act2Timebomb />

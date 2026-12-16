@@ -1,0 +1,8 @@
+---
+interface Props {
+  graph: Record<string, unknown>;
+}
+const { graph } = Astro.props;
+---
+
+<script is:inline type="application/ld+json" set:html={JSON.stringify(graph)} />

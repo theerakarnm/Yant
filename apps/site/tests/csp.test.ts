@@ -22,7 +22,9 @@ describe("content security policy", () => {
   test("the inline mode script hash is allowed by script-src", async () => {
     await ensureBuilt();
     const html = readBuiltIndex();
-    const scripts = [...html.matchAll(/<script([^>]*)>([\s\S]*?)<\/script>/g)].filter((m) => !/\bsrc=/.test(m[1]));
+    const scripts = [...html.matchAll(/<script([^>]*)>([\s\S]*?)<\/script>/g)].filter(
+      (m) => !/\bsrc=/.test(m[1]) && !/type="application\/ld\+json"/.test(m[1]),
+    );
     expect(scripts.length).toBeGreaterThan(0);
     const csp = cspOf(html);
     const scriptSrc = directive(csp, "script-src");

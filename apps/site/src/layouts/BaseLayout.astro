@@ -1,5 +1,6 @@
 ---
 import { Font } from "astro:assets";
+import JsonLd from "../components/JsonLd.astro";
 import SeoHead from "../components/SeoHead.astro";
 import modeSwitchSrc from "../scripts/mode-switch.js?raw";
 import "../styles/tokens.css";
@@ -10,9 +11,10 @@ interface Props {
   description: string;
   canonicalPath?: string;
   noindex?: boolean;
+  jsonLd?: Record<string, unknown>;
 }
 
-const { title, description, canonicalPath = "/", noindex = false } = Astro.props;
+const { title, description, canonicalPath = "/", noindex = false, jsonLd } = Astro.props;
 ---
 
 <!doctype html>
@@ -21,6 +23,7 @@ const { title, description, canonicalPath = "/", noindex = false } = Astro.props
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <SeoHead title={title} description={description} canonicalPath={canonicalPath} noindex={noindex} />
+    {jsonLd && <JsonLd graph={jsonLd} />}
     <script is:inline set:html={modeSwitchSrc} />
     <Font
       cssVariable="--astro-font-sans"
