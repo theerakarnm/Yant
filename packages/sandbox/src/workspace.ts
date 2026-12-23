@@ -1,0 +1,195 @@
+import { createHash } from "node:crypto";
+import { constants } from "node:fs";
+import { mkdir, mkdtemp, open, readdir, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, extname, join, relative, resolve } from "node:path";
+import type { Workspace } from "@yant/core";
+
+const MB = 1024 * 1024;
+export const DEFAULT_MAX_FILE_BYTES = 5 * MB;
+/** Limits for the whole copy, so scanning a home folder by mistake cannot fill the disk. */
+const MAX_TOTAL_BYTES = 500 * MB;
+const MAX_FILES = 100_000;
+
+const EXCLUDED_FOLDERS = new Set([".git", "node_modules", ".next", "dist"]);
+const BINARY_EXTENSIONS = new Set(
+  (
+    ".png .jpg .jpeg .gif .webp .avif .ico .bmp .tiff .psd .woff .woff2 .ttf .otf .eot .mp3 .mp4 .mov .avi .webm .wav " +
+    ".ogg .flac .pdf .zip .gz .tgz .tar .bz2 .xz .7z .rar .jar .wasm .exe .dll .so .dylib .o .a .class .pyc .node"
+  ).split(" "),
+);
+
+/** The caller's input cannot be scanned. The message is safe to show. */
+export class InputError extends Error {
+  override name = "InputError";
+}
+
+export interface PrepareOptions {
+  maxFileBytes?: number;
+  /** A file to leave out, used for an output file that sits inside the scanned directory. */
+  ignoreFile?: string;
+}
+
+export interface PreparedWorkspace extends Workspace {
+  /** Temp folder that holds everything below. */
+  root: string;
+  /** Working directory for tools. It contains only the copy, in `sourceDir`. */
+  toolDir: string;
+  cleanUp(): Promise<void>;
+}
+
+type SkipReason = "binary" | "too-large" | "link" | "unreadable";
+
+/** Copies a directory to a temp folder. The original is only read, and nothing in it is executed or followed. */
+export async function prepareWorkspace(directory: string, options: PrepareOptions = {}): Promise<PreparedWorkspace> {
+  const maxFileBytes = options.maxFileBytes ?? DEFAULT_MAX_FILE_BYTES;
+  const input = await resolveDirectory(directory);
+  const ignoreFile = options.ignoreFile === undefined ? undefined : await resolveOutput(options.ignoreFile);
+  const root = await realpath(await mkdtemp(join(tmpdir(), "yant-")));
+  const cleanUp = () => rm(root, { recursive: true, force: true });
+  try {
+    const toolDir = join(root, "scan");
+    // A fixed, neutral name: gitleaks skips folders called node_modules or env by itself.
+    const sourceDir = "source";
+    const copyDir = join(toolDir, sourceDir);
+    const reportDir = join(root, "reports");
+    await mkdir(copyDir, { recursive: true });
+    await mkdir(reportDir);
+
+    const skipped = new Map<SkipReason, number>();
+    const skip = (reason: SkipReason) => skipped.set(reason, (skipped.get(reason) ?? 0) + 1);
+    const excluded = new Set<string>();
+    const hashes: [path: string, sha256: string][] = [];
+    let totalBytes = 0;
+
+    // The list is complete before the first copy, so a temp folder inside the input is never copied into itself.
+    for (const path of await listFiles(input, skip, excluded)) {
+      const source = join(input, path);
+      if (source === ignoreFile) continue;
+      const content = await readRegularFile(source, maxFileBytes);
+      if (typeof content === "string") {
+        skip(content);
+        continue;
+      }
+      if (isBinary(path, content)) {
+        skip("binary");
+        continue;
+      }
+      totalBytes += content.length;
+      if (totalBytes > MAX_TOTAL_BYTES)
+        throw new InputError(`the directory holds more than ${MAX_TOTAL_BYTES / MB} MB`);
+      await mkdir(dirname(join(copyDir, path)), { recursive: true });
+      await writeFile(join(copyDir, path), content, { mode: 0o600 });
+      hashes.push([path, createHash("sha256").update(content).digest("hex")]);
+    }
+    if (hashes.length === 0) throw new InputError("the directory has no files to scan");
+
+    const coverageNote = describeGaps(skipped, excluded, maxFileBytes);
+    return {
+      root,
+      toolDir,
+      sourceDir,
+      reportDir,
+      contentHash: hashContent(hashes),
+      files: hashes.map(([path]) => path),
+      totalBytes,
+      ...(coverageNote === undefined ? {} : { coverageNote }),
+      readText: (path) => readFile(join(copyDir, path), "utf8"),
+      cleanUp,
+    };
+  } catch (error) {
+    await cleanUp();
+    throw error;
+  }
+}
+
+async function resolveDirectory(directory: string): Promise<string> {
+  try {
+    const path = await realpath(directory);
+    if ((await stat(path)).isDirectory()) return path;
+  } catch {
+    // Reported below together with "exists but is not a directory".
+  }
+  throw new InputError(`not a readable directory: ${directory}`);
+}
+
+/** The file itself may not exist yet, so only its folder is resolved. */
+async function resolveOutput(file: string): Promise<string> {
+  const path = resolve(file);
+  const folder = await realpath(dirname(path)).catch(() => dirname(path));
+  return join(folder, relative(dirname(path), path));
+}
+
+async function listFiles(root: string, skip: (reason: SkipReason) => void, excluded: Set<string>): Promise<string[]> {
+  const files: string[] = [];
+  const folders = [""];
+  for (let folder = folders.pop(); folder !== undefined; folder = folders.pop()) {
+    let entries: Awaited<ReturnType<typeof readFolder>>;
+    try {
+      entries = await readFolder(join(root, folder));
+    } catch {
+      if (folder === "") throw new InputError("the directory cannot be read");
+      skip("unreadable");
+      continue;
+    }
+    for (const entry of entries) {
+      const path = folder === "" ? entry.name : `${folder}/${entry.name}`;
+      if (entry.isDirectory()) {
+        if (EXCLUDED_FOLDERS.has(entry.name)) excluded.add(entry.name);
+        else folders.push(path);
+      } else if (entry.isFile()) {
+        // In a git worktree or submodule .git is a file.
+        if (entry.name !== ".git") files.push(path);
+      } else {
+        skip("link"); // Also sockets and named pipes: reading a pipe would hang.
+      }
+    }
+    if (files.length > MAX_FILES) throw new InputError(`the directory holds more than ${MAX_FILES} files`);
+  }
+  return files;
+}
+
+const readFolder = (path: string) => readdir(path, { withFileTypes: true });
+
+async function readRegularFile(path: string, maxBytes: number): Promise<Buffer | SkipReason> {
+  let file: Awaited<ReturnType<typeof open>> | undefined;
+  try {
+    // The flags cover a file that is swapped for a link or a pipe after it was listed.
+    file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    const info = await file.stat();
+    if (!info.isFile()) return "link";
+    if (info.size > maxBytes) return "too-large";
+    return await file.readFile();
+  } catch {
+    return "unreadable";
+  } finally {
+    await file?.close();
+  }
+}
+
+/**
+ * Needs both a binary extension and a NUL byte. A NUL byte alone would let one odd comment hide a source file,
+ * and an extension alone would hide any text file that is renamed to .png.
+ */
+function isBinary(path: string, content: Buffer): boolean {
+  return BINARY_EXTENSIONS.has(extname(path).toLowerCase()) && content.subarray(0, 8000).includes(0);
+}
+
+/** Same files, same hash: names are NFC because macOS and Linux may store them differently, and sorting ignores locale. */
+function hashContent(files: readonly [path: string, sha256: string][]): string {
+  const lines = files.map(([path, sha256]) => `${path.normalize("NFC")}\0${sha256}\0`).sort();
+  return createHash("sha256").update(lines.join("")).digest("hex");
+}
+
+function describeGaps(skipped: Map<SkipReason, number>, excluded: Set<string>, maxFileBytes: number) {
+  const labels: Record<SkipReason, string> = {
+    binary: "binary",
+    "too-large": `over ${maxFileBytes / MB} MB`,
+    link: "links or special files",
+    unreadable: "unreadable",
+  };
+  const parts = [...skipped].map(([reason, count]) => `${count} ${labels[reason]}`);
+  const folders = [...excluded].filter((name) => name !== ".git").sort();
+  if (folders.length > 0) parts.push(`folders named ${folders.join(", ")}`);
+  return parts.length === 0 ? undefined : `Not scanned: ${parts.join("; ")}.`;
+}

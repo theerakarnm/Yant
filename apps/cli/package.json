@@ -1,0 +1,16 @@
+{
+  "name": "yant",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "yant": "./src/main.ts"
+  },
+  "dependencies": {
+    "@yant/sandbox": "workspace:*",
+    "@yant/scanner-gitleaks": "workspace:*"
+  },
+  "devDependencies": {
+    "@yant/contracts": "workspace:*"
+  }
+}

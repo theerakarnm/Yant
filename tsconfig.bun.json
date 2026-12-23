@@ -8,6 +8,7 @@
   "include": [
     "packages/sandbox/src",
     "apps/cli/src",
+    "apps/cli/test",
     "apps/runner/src",
     "packages/**/*.test.ts",
     "scripts/*.mts"
