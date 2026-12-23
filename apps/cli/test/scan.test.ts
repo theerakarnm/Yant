@@ -21,10 +21,13 @@ import {
   runCli,
   sampleRepo,
   scan,
+  setUpScans,
   skipGitleaks,
   snapshot,
   temp,
 } from "./helpers.ts";
+
+setUpScans();
 
 /** A PATH with nothing on it except bun, env and what the test adds. */
 function emptyPath(tools: Record<string, string> = {}): string {
@@ -188,7 +191,7 @@ describe("without a working gitleaks", () => {
       stdout: "ignore",
       stderr: "ignore",
     });
-    for (let wait = 0; wait < 100 && !existsSync(pidFile); wait++) await Bun.sleep(50);
+    for (let wait = 0; wait < 400 && !existsSync(pidFile); wait++) await Bun.sleep(50);
     await Bun.sleep(50);
     child.kill(signal);
     expect(await child.exited).toBe(signal === "SIGINT" ? 130 : 143);

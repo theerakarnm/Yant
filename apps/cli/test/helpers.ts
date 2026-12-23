@@ -1,22 +1,26 @@
-import { afterAll, expect, setDefaultTimeout } from "bun:test";
+import { afterAll, beforeAll, expect, setDefaultTimeout } from "bun:test";
 import { randomInt } from "node:crypto";
-import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { type AuditResultV1, auditResultV1Schema } from "@yant/contracts";
 
+const RUNNER = fileURLToPath(new URL("../../runner/src/main.ts", import.meta.url));
 const CLI = fileURLToPath(new URL("../src/main.ts", import.meta.url));
 const FIXTURES = fileURLToPath(new URL("../../../fixtures/repos/", import.meta.url));
 
 export const temp = mkdtempSync(join(tmpdir(), "yant-test-"));
-// Every scan starts two processes, which can take seconds on a busy machine.
-setDefaultTimeout(30_000);
 /** The engine makes its copies here, so a scan by somebody else on this machine cannot disturb the checks. */
 const engineTemp = join(temp, "engine");
-mkdirSync(engineTemp);
 export const engineEnv = { TMPDIR: engineTemp };
-afterAll(() => rmSync(temp, { recursive: true, force: true }));
+
+/** Every test file that scans calls this once. The files share this module, so each one creates and removes the folder. */
+export function setUpScans(): void {
+  setDefaultTimeout(30_000); // A scan starts two processes, which can take seconds on a busy machine.
+  beforeAll(() => mkdirSync(engineTemp, { recursive: true }));
+  afterAll(() => rmSync(temp, { recursive: true, force: true }));
+}
 
 export const gitleaksPath = Bun.which("gitleaks");
 /** Locally these tests may be skipped. In CI they run without the tool and fail, so a broken setup cannot pass. */
@@ -44,14 +48,18 @@ export function sampleRepo(name: string, secret = ""): string {
   return dir;
 }
 
-export interface CliRun {
+export interface AppRun {
   exitCode: number;
   stdout: string;
   stderr: string;
 }
+interface RunOptions {
+  cwd?: string;
+  path?: string;
+}
 
-export async function runCli(args: string[], options: { cwd?: string; path?: string } = {}): Promise<CliRun> {
-  const child = Bun.spawn([CLI, ...args], {
+export async function run(argv: string[], options: RunOptions = {}): Promise<AppRun> {
+  const child = Bun.spawn(argv, {
     cwd: options.cwd ?? temp,
     env: { ...process.env, ...engineEnv, ...(options.path === undefined ? {} : { PATH: options.path }) },
     stdout: "pipe",
@@ -64,22 +72,55 @@ export async function runCli(args: string[], options: { cwd?: string; path?: str
   ]);
   return { exitCode, stdout, stderr };
 }
+export const runCli = (args: string[], options?: RunOptions) => run([CLI, ...args], options);
+export const runRunner = (args: string[], options?: RunOptions) => run([RUNNER, ...args], options);
 
-export async function scan(dir: string, options: { path?: string } = {}): Promise<CliRun & { result: AuditResultV1 }> {
-  const run = await runCli(["scan", dir], options);
-  expect(run.exitCode, run.stderr).toBe(0);
-  return { ...run, result: auditResultV1Schema.parse(JSON.parse(run.stdout)) };
+/** A store with one sample repo in "input" and a manifest for it. The image runs as another user, so all may write. */
+export function makeStore(sample: string, secret = "", manifest: Record<string, unknown> = {}) {
+  const store = mkdtempSync(join(temp, "store-"));
+  chmodSync(store, 0o777);
+  cpSync(sampleRepo(sample, secret), join(store, "input"), { recursive: true });
+  const job = {
+    schemaVersion: 1,
+    jobId: crypto.randomUUID(),
+    tier: "basic",
+    stage: "scan",
+    inputKey: "input",
+    outputKey: "result.json",
+    budget: { maxMinutes: 5 },
+    ...manifest,
+  };
+  writeFileSync(join(store, "manifest.json"), JSON.stringify(job));
+  return { store, manifestPath: join(store, "manifest.json"), jobId: job.jobId };
+}
+export const readResult = (path: string) => auditResultV1Schema.parse(JSON.parse(readFileSync(path, "utf8")));
+
+/** The parts of a result that must not depend on where or when the engine ran. */
+export function comparable({ contentHash, stack, findings, score, stages }: AuditResultV1) {
+  return {
+    contentHash,
+    stack,
+    score,
+    stages: stages.map(({ stage, status, toolVersion }) => ({ stage, status, toolVersion })),
+    findings: findings.map(({ id: _id, jobId: _jobId, evidenceIds: _evidenceIds, ...finding }) => finding),
+  };
 }
 
-/** Every path with its content, to prove that nothing changed. */
+export async function scan(dir: string, options: RunOptions = {}): Promise<AppRun & { result: AuditResultV1 }> {
+  const output = await runCli(["scan", dir], options);
+  expect(output.exitCode, output.stderr).toBe(0);
+  return { ...output, result: auditResultV1Schema.parse(JSON.parse(output.stdout)) };
+}
+
+/** Every path with its content, to prove that nothing changed. Links are listed but not followed. */
 export function snapshot(dir: string): Record<string, string> {
-  const files = readdirSync(dir, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile());
-  return Object.fromEntries(
-    files.map((entry) => {
-      const path = join(entry.parentPath, entry.name);
-      return [path, readFileSync(path).toString("base64")];
-    }),
-  );
+  const files: Record<string, string> = {};
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) Object.assign(files, { [path]: "folder" }, snapshot(path));
+    else files[path] = entry.isFile() ? readFileSync(path).toString("base64") : "link";
+  }
+  return files;
 }
 
 /** Copies the engine left behind. Must be empty after every scan. */

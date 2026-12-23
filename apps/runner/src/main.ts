@@ -1,0 +1,62 @@
+#!/usr/bin/env -S bun --config=/dev/null --no-env-file
+import { readFile } from "node:fs/promises";
+import { parseArgs } from "node:util";
+import { type JobManifestV1, jobManifestV1Schema } from "@yant/contracts";
+import { auditDirectory, InputError } from "@yant/sandbox";
+import { gitleaks } from "@yant/scanner-gitleaks";
+import { resolveKeys, writeResult } from "./store.ts";
+
+const USAGE = "usage: yant-runner <manifest.json> --store <dir>";
+
+async function main(): Promise<void> {
+  const { manifestPath, store } = readArguments();
+  const manifest = await readManifest(manifestPath);
+  if (manifest.tier !== "basic" || manifest.stage !== "scan") {
+    throw new InputError(`only tier "basic" with stage "scan" works, got "${manifest.tier}" with "${manifest.stage}"`);
+  }
+  const { input, output } = await resolveKeys(store, manifest.inputKey, manifest.outputKey);
+  const result = await auditDirectory(input, {
+    jobId: manifest.jobId,
+    tier: manifest.tier,
+    maxMinutes: manifest.budget.maxMinutes,
+    adapters: [gitleaks],
+    log: (message) => console.error(`yant-runner: ${message}`),
+  });
+  await writeResult(output, `${JSON.stringify(result, null, 2)}\n`);
+}
+
+function readArguments(): { manifestPath: string; store: string } {
+  try {
+    const { values, positionals } = parseArgs({ allowPositionals: true, options: { store: { type: "string" } } });
+    const [manifestPath, ...extra] = positionals;
+    if (manifestPath !== undefined && values.store && extra.length === 0) return { manifestPath, store: values.store };
+  } catch {
+    // Unknown option or missing value: the usage line says what is allowed.
+  }
+  throw new InputError(USAGE);
+}
+
+async function readManifest(path: string): Promise<JobManifestV1> {
+  const text = await readFile(path, "utf8").catch(() => {
+    throw new InputError(`cannot read the manifest: ${path}`);
+  });
+  let json: unknown;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    throw new InputError("the manifest is not valid JSON");
+  }
+  const manifest = jobManifestV1Schema.safeParse(json);
+  if (manifest.success) return manifest.data;
+  // Only names of fields and rules. A value could be a credential somebody put there by mistake.
+  const problems = manifest.error.issues.map((issue) => `${issue.path.join(".") || "manifest"}: ${issue.code}`);
+  throw new InputError(`the manifest is not a valid JobManifestV1 (${problems.join("; ")})`);
+}
+
+try {
+  await main();
+} catch (error) {
+  const message = error instanceof Error ? error.message : String(error);
+  console.error(error instanceof InputError ? `yant-runner: ${message}` : `yant-runner: engine error: ${message}`);
+  process.exitCode = 2;
+}

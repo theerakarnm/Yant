@@ -10,6 +10,7 @@
       "packages/**",
       "apps/cli/**",
       "apps/runner/**",
+      "images/**",
       "!packages/**/dist",
       "!packages/contracts/schemas",
       "*.json",

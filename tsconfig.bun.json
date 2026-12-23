@@ -10,6 +10,8 @@
     "apps/cli/src",
     "apps/cli/test",
     "apps/runner/src",
+    "apps/runner/test",
+    "images/**/*.mts",
     "packages/**/*.test.ts",
     "scripts/*.mts"
   ],
