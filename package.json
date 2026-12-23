@@ -13,10 +13,11 @@
     "test": "bun --filter site test",
     "deps:check": "bun scripts/deps-check.ts",
     "check": "bun run check:lint && bun run check:types && bun run check:test",
-    "check:lint": "biome check packages scripts/build-packages.mts scripts/write-schemas.mts",
+    "check:lint": "biome check packages scripts/*.mts",
     "check:types": "tsc -p tsconfig.neutral.json && tsc -p tsconfig.bun.json",
     "check:test": "bun test ./packages",
     "build:engine": "bun scripts/build-packages.mts",
+    "test:packed": "bun scripts/test-packed.mts",
     "schema": "bun scripts/write-schemas.mts"
   },
   "devDependencies": {

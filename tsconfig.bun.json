@@ -10,8 +10,7 @@
     "apps/cli/src",
     "apps/runner/src",
     "packages/**/*.test.ts",
-    "scripts/build-packages.mts",
-    "scripts/write-schemas.mts"
+    "scripts/*.mts"
   ],
   "exclude": ["**/node_modules", "**/dist"]
 }

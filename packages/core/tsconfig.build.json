@@ -1,0 +1,6 @@
+{
+  "extends": "../../tsconfig.neutral.json",
+  "compilerOptions": { "noEmit": false, "declaration": true, "rootDir": "src", "outDir": "dist" },
+  "include": ["src"],
+  "exclude": ["**/*.test.ts"]
+}

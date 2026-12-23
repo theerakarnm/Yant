@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { $ } from "bun";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
-const publicPackages = ["packages/contracts"];
+const publicPackages = ["packages/contracts", "packages/core"];
 
 const manifests = new Map<string, { version: string }>();
 for (const dir of publicPackages) {

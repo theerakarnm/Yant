@@ -1,0 +1,31 @@
+import type { CommandSpec } from "./scanner.ts";
+
+export type CommandOutcome =
+  | { status: "exited"; exitCode: number; stdout: string; stderr: string; report: string | undefined }
+  | { status: "timeout" }
+  | { status: "not-found" }
+  | { status: "failed"; reason: string };
+
+export interface Workspace {
+  /** See `ScanContext.sourceDir`. */
+  sourceDir: string;
+  /** Absolute path of an empty folder outside the scanned copy. */
+  reportDir: string;
+  contentHash: string;
+  /** Paths of the copied files, relative to the scanned root. */
+  files: readonly string[];
+  totalBytes: number;
+  /** Which files were left out of the copy, when any were. */
+  coverageNote?: string;
+  readText(path: string): Promise<string>;
+}
+
+/** Everything `runAudit` needs from the outside world. */
+export interface AuditPorts {
+  workspace: Workspace;
+  runCommand(spec: CommandSpec): Promise<CommandOutcome>;
+  now(): number;
+  newId(): string;
+  /** Receives short progress lines. They never contain scanned content. */
+  log(message: string): void;
+}
