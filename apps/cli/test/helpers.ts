@@ -80,6 +80,7 @@ export function makeStore(sample: string, secret = "", manifest: Record<string, 
   const store = mkdtempSync(join(temp, "store-"));
   chmodSync(store, 0o777);
   cpSync(sampleRepo(sample, secret), join(store, "input"), { recursive: true });
+  chmodSync(join(store, "input"), 0o755); // mkdtemp made it private to the current user.
   const job = {
     schemaVersion: 1,
     jobId: crypto.randomUUID(),
