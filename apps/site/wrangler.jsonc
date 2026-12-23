@@ -2,6 +2,7 @@
   "name": "yant-site",
   "compatibility_date": "2026-12-01",
   "assets": { "not_found_handling": "404-page" },
+  "routes": [{ "pattern": "yant.eukron.com", "custom_domain": true }],
   "d1_databases": [
     {
       "binding": "WAITLIST_DB",
