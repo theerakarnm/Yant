@@ -31,7 +31,7 @@ export const legalContact = {
   providerLabel: "ชื่อผู้ให้บริการ:",
   provider: "Eukron Team",
   emailLabel: "อีเมลติดต่อ:",
-  email: "privacy@eukron.com",
+  email: "contact@eukron.com",
 };
 
 export const privacyDoc: LegalDoc = {

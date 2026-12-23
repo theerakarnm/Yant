@@ -161,7 +161,7 @@ export const copy = {
   footer: {
     logoAlt: "YANT Project - Audit & Hardening",
     navLabel: "ลิงก์ท้ายหน้า",
-    contact: { label: "ติดต่อเรา", href: "mailto:contact@theerakarnm.dev" },
+    contact: { label: "ติดต่อเรา", href: "mailto:contact@eukron.com" },
     legal: {
       terms: { label: "ข้อกำหนดการใช้งาน", href: "/terms" },
       privacy: { label: "นโยบายความเป็นส่วนตัว", href: "/privacy" },
