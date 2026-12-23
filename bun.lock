@@ -6,6 +6,8 @@
       "name": "yant",
       "devDependencies": {
         "@biomejs/biome": "2.6.11",
+        "@types/bun": "1.4.5",
+        "typescript": "6.0.3",
       },
     },
     "apps/site": {
@@ -36,6 +38,7 @@
     },
     "packages/contracts": {
       "name": "@yant/contracts",
+      "version": "0.0.0",
       "dependencies": {
         "zod": "^4.3.6",
       },

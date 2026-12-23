@@ -58,3 +58,6 @@ Thumbs.db
 .wrangler/
 
 yant-landing
+
+# Private design notes (never commit)
+.private/

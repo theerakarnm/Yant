@@ -1,0 +1,13 @@
+// Packages that also run in Cloudflare Workers. No Bun or Node types are loaded, so using them is a compile error.
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2023", "WebWorker"],
+    "types": [],
+    "skipLibCheck": false,
+    // Without this mapping one `import ... from "bun"` would load the Bun and Node types for the whole program.
+    "paths": { "bun": ["./tsconfig.no-bun.d.ts"] }
+  },
+  "include": ["packages/contracts/src", "packages/core/src", "packages/scanners/*/src"],
+  "exclude": ["**/*.test.ts", "**/node_modules", "**/dist"]
+}

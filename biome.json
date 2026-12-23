@@ -7,6 +7,11 @@
       "apps/site/tests/**",
       "apps/site/e2e/**",
       "scripts/**",
+      "packages/**",
+      "apps/cli/**",
+      "apps/runner/**",
+      "!packages/**/dist",
+      "!packages/contracts/schemas",
       "*.json",
       "!apps/site/src/styles/tokens.json",
       "!apps/site/src/styles/tokens.extra.json",
@@ -25,5 +30,45 @@
     "rules": {
       "recommended": true
     }
-  }
+  },
+  "overrides": [
+    {
+      "includes": ["packages/contracts/**", "packages/core/**", "packages/scanners/**", "!**/*.test.ts"],
+      "linter": {
+        "rules": {
+          "correctness": {
+            "noNodejsModules": "error",
+            "noProcessGlobal": "error"
+          },
+          "style": {
+            "noRestrictedGlobals": {
+              "level": "error",
+              "options": {
+                "deniedGlobals": {
+                  "Bun": "This package must stay runtime neutral.",
+                  "Buffer": "This package must stay runtime neutral.",
+                  "fetch": "Only a sandbox port may do I/O."
+                }
+              }
+            },
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "paths": {
+                  "bun": "This package must stay runtime neutral.",
+                  "@yant/sandbox": "Wrong dependency direction."
+                },
+                "patterns": [
+                  {
+                    "group": ["../../*/src/**", "../../../*/src/**", "../../scanners/**"],
+                    "message": "Import another package by name, never by relative path."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
 }

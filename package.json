@@ -11,9 +11,17 @@
     "lint": "biome check apps/site scripts packages",
     "typecheck": "bun --filter site typecheck",
     "test": "bun --filter site test",
-    "deps:check": "bun scripts/deps-check.ts"
+    "deps:check": "bun scripts/deps-check.ts",
+    "check": "bun run check:lint && bun run check:types && bun run check:test",
+    "check:lint": "biome check packages scripts/build-packages.mts scripts/write-schemas.mts",
+    "check:types": "tsc -p tsconfig.neutral.json && tsc -p tsconfig.bun.json",
+    "check:test": "bun test ./packages",
+    "build:engine": "bun scripts/build-packages.mts",
+    "schema": "bun scripts/write-schemas.mts"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.6.11"
+    "@biomejs/biome": "2.6.11",
+    "@types/bun": "1.4.5",
+    "typescript": "6.0.3"
   }
 }
