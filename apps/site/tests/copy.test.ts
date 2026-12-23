@@ -37,10 +37,8 @@ describe("copy parity with the design reference", () => {
     expect(outOfCopy).toEqual([]);
   });
 
-  test("no placeholder was silently removed", () => {
-    expect(copy.act3.stat4.value).toBe("[63%]");
-    expect(copy.act3.stat4.caption).toBe("[ของผู้ใช้ Vibe Coding ไม่ใช่นักพัฒนา จึงมองไม่เห็นภัยเงียบเหล่านี้]");
-    expect(copy.shared.sourceLine).toContain("[SOURCE FOR 63%]");
-    expect(copy.footer.contact.href).toBe("mailto:[YOUR-EMAIL]");
+  test("stat4 uses the sourced PII figure", () => {
+    expect(copy.act3.stat4.value).toBe("175");
+    expect(copy.shared.sourceLine).toContain("175");
   });
 });

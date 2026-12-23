@@ -15,16 +15,16 @@ test.describe("act 3", () => {
     for (let i = 0; i < 4; i++) {
       await expect(page.locator("#act3 figure").nth(i)).toHaveAttribute("aria-describedby", "a3-source");
     }
-    await expect(page.locator("#a3-source")).toContainText("[SOURCE FOR 63%]");
+    await expect(page.locator("#a3-source")).toContainText("175");
     await expect(page.locator("#act3 .y-sr")).toHaveText("5,600");
-    await expect(page.locator("#act3 .a3-ringtxt")).toHaveText("[63%]");
+    await expect(page.locator("#act3 .a3-ringtxt")).toHaveText("175");
     const cols = await style(page, ".y-a3-track", "grid-template-columns");
     if (testInfo.project.name.includes("phone")) expect(cols.trim().split(" ").length).toBe(1);
     else expect(cols.trim().split(" ").length).toBe(2);
     const fs = parseFloat(await style(page, ".y-odo", "font-size"));
     const m = await transform(page, ".y-odo");
     near(m.f, -15 * fs, 3);
-    expect(await page.locator(".y-ringc").getAttribute("stroke-dasharray")).toBe("63 100");
+    expect(await page.locator(".y-ringc").getAttribute("stroke-dasharray")).toBe("100 100");
     if (testInfo.project.name.includes("phone")) {
       expect(await style(page, ".a3-num", "font-size")).toBe("76px");
     }
@@ -93,7 +93,7 @@ test.describe("act 3", () => {
 
     // Ring.
     await scrollToProgress(page, ".y-ringc", "yRing", 0);
-    near(parseFloat((await style(page, ".y-ringc", "stroke-dashoffset")).replace("px", "")), 63, 1);
+    near(parseFloat((await style(page, ".y-ringc", "stroke-dashoffset")).replace("px", "")), 100, 1);
     await scrollToProgress(page, ".y-ringc", "yRing", 1);
     near(parseFloat((await style(page, ".y-ringc", "stroke-dashoffset")).replace("px", "")), 0, 1);
   });

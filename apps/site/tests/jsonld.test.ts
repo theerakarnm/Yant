@@ -20,7 +20,7 @@ describe("structured data", () => {
   test("forbidden types and statistics are absent", async () => {
     const raw = JSON.stringify(buildJsonLd(TEST_SITE_URL));
     for (const forbidden of ["FAQPage", "Offer", "AggregateRating", "Review"]) expect(raw).not.toContain(forbidden);
-    for (const stat of ["5,600", "2,000+", "400+", "63%"]) expect(raw).not.toContain(stat);
+    for (const stat of ["5,600", "2,000+", "400+", "175"]) expect(raw).not.toContain(stat);
   });
 
   test("required fields come from copy/seo", () => {

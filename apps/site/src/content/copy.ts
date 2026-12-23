@@ -7,7 +7,8 @@ export const copy = {
     title: "YANT Project - สแกนความปลอดภัยแอปที่สร้างด้วย AI",
   },
   shared: {
-    sourceLine: "ที่มา: Escape.tech, The State of Security of Vibe Coded Apps · [SOURCE FOR 63%]",
+    sourceLine:
+      "ที่มา: Escape.tech, The State of Security of Vibe Coded Apps · 5,600 แอป, 2,000+ ช่องโหว่, 400+ secret, 175 ข้อมูลส่วนบุคคลรั่วไหล",
   },
   header: {
     logoAlt: "YANT Project",
@@ -97,7 +98,7 @@ export const copy = {
     },
     stat2: { value: "2,000+", caption: "ช่องโหว่ความปลอดภัยระดับร้ายแรงที่ตรวจพบ" },
     stat3: { value: "400+", caption: "Secret และ API Key ที่หลุดสู่สาธารณะ" },
-    stat4: { value: "[63%]", caption: "[ของผู้ใช้ Vibe Coding ไม่ใช่นักพัฒนา จึงมองไม่เห็นภัยเงียบเหล่านี้]" },
+    stat4: { value: "175", caption: "จุดที่ข้อมูลส่วนบุคคล (PII) รั่วไหล รวมถึงข้อมูลการแพทย์และการเงิน" },
     odometer: {
       strip: "01234567890123456789",
       comma: ",",
@@ -159,10 +160,15 @@ export const copy = {
   },
   footer: {
     logoAlt: "YANT Project - Audit & Hardening",
-    contact: { label: "ติดต่อเรา", href: "mailto:[YOUR-EMAIL]" },
+    navLabel: "ลิงก์ท้ายหน้า",
+    contact: { label: "ติดต่อเรา", href: "mailto:contact@theerakarnm.dev" },
+    legal: {
+      terms: { label: "ข้อกำหนดการใช้งาน", href: "/terms" },
+      privacy: { label: "นโยบายความเป็นส่วนตัว", href: "/privacy" },
+    },
   },
   notFound: {
-    title: null as string | null,
+    title: "ไม่พบหน้าที่คุณต้องการ",
   },
 };
 
@@ -180,6 +186,16 @@ export const NEW_COPY_KEYS = new Set([
   "act6.waitlist.error",
   "act6.waitlist.invalidEmail",
   "act6.waitlist.rateLimited",
+  "act3.stat4.value",
+  "act3.stat4.caption",
+  "shared.sourceLine",
+  "footer.contact.href",
+  "footer.navLabel",
+  "footer.legal.terms.label",
+  "footer.legal.terms.href",
+  "footer.legal.privacy.label",
+  "footer.legal.privacy.href",
+  "notFound.title",
 ]);
 
 export function copyStrings(obj: unknown, prefix = ""): { key: string; value: string }[] {
@@ -205,4 +221,9 @@ export const COPY_ALLOWLIST = [
   /^เลือกไฟล์แล้ว คลิกเพื่อเปลี่ยนไฟล์$/,
   /^กำลังอัปโหลด ?$/,
   /^%$/,
+  // Reference placeholders replaced with final copy before launch.
+  /^\[63%\]$/,
+  /^\[ของผู้ใช้ Vibe Coding/,
+  /\[SOURCE FOR 63%\]$/,
+  /^mailto:\[YOUR-EMAIL\]$/,
 ];

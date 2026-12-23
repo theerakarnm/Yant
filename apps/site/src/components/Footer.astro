@@ -6,7 +6,11 @@ import Logo from "./Logo.astro";
 <footer class="y-ftr">
   <div class="y-wrap y-ftr-in">
     <Logo variant="lockupWhite" height={112} alt={copy.footer.logoAlt} />
-    <a href={copy.footer.contact.href} class="y-ftr-link">{copy.footer.contact.label}</a>
+    <nav class="y-ftr-nav" aria-label={copy.footer.navLabel}>
+      <a href={copy.footer.contact.href} class="y-ftr-link">{copy.footer.contact.label}</a>
+      <a href={copy.footer.legal.terms.href} class="y-ftr-link">{copy.footer.legal.terms.label}</a>
+      <a href={copy.footer.legal.privacy.href} class="y-ftr-link">{copy.footer.legal.privacy.label}</a>
+    </nav>
     <p class="m y-ftr-src">{copy.shared.sourceLine}</p>
   </div>
 </footer>
@@ -23,6 +27,12 @@ import Logo from "./Logo.astro";
     gap: 20px 40px;
     justify-content: space-between;
     align-items: center;
+  }
+  .y-ftr-nav {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px 28px;
   }
   .y-ftr .y-ftr-link {
     color: var(--color-white);

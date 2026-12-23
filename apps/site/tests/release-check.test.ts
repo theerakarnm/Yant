@@ -15,7 +15,7 @@ function fixtureDist(html = "<html><body>YANT Project</body></html>", js = 'cons
 
 function cleanCopy() {
   const clean = JSON.parse(JSON.stringify(copy));
-  clean.act3.stat4.value = "63%";
+  clean.act3.stat4.value = "175";
   clean.act3.stat4.caption = "ผู้ใช้ Vibe Coding ไม่ใช่นักพัฒนา จึงมองไม่เห็นภัยเงียบเหล่านี้";
   clean.shared.sourceLine = "ที่มา: Escape.tech, The State of Security of Vibe Coded Apps · source";
   clean.footer.contact.href = "mailto:hello@example.com";
@@ -49,13 +49,12 @@ describe("release gate", () => {
     }
   });
 
-  test("fails on null copy keys (current copy.ts fails until section 17 is answered)", () => {
+  test("fails on null copy keys", () => {
     const dir = fixtureDist();
-    const result = runReleaseCheck({ ...okOptions(), distDir: dir, copyObject: copy });
+    const open = { ...cleanCopy(), notFound: { title: null } };
+    const result = runReleaseCheck({ ...okOptions(), distDir: dir, copyObject: open });
     expect(result.ok).toBe(false);
-    for (const key of ["notFound.title"]) {
-      expect(result.issues).toContain(`null copy key: ${key} (OPEN in site-spec.md section 17)`);
-    }
+    expect(result.issues).toContain("null copy key: notFound.title (OPEN in site-spec.md section 17)");
   });
 
   test("fails when the simulated client is reachable in production", () => {

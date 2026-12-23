@@ -27,7 +27,7 @@ describe("llms.txt", () => {
     expect(text.startsWith("# YANT Project\n")).toBe(true);
     expect(text).not.toMatch(PLACEHOLDER);
     expect(text).not.toContain("OPEN");
-    for (const stat of ["5,600", "2,000+", "400+", "63%"]) expect(text).not.toContain(stat);
+    for (const stat of ["5,600", "2,000+", "400+", "175"]) expect(text).not.toContain(stat);
     expect(text).toContain(`${TEST_SITE_URL}/`);
     expect(text).toContain(`${TEST_SITE_URL}/llms-full.txt`);
   });

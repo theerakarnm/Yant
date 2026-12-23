@@ -1,0 +1,163 @@
+---
+import type { LegalDoc } from "../content/legal";
+import { legalContact } from "../content/legal";
+import BaseLayout from "../layouts/BaseLayout.astro";
+import Footer from "./Footer.astro";
+import Header from "./Header.astro";
+
+interface Props {
+  doc: LegalDoc;
+}
+
+const { doc } = Astro.props;
+---
+
+<BaseLayout title={doc.metaTitle} description={doc.description} canonicalPath={`/${doc.slug}`}>
+  <Header slot="header" />
+  <article class="lg">
+    <div class="y-wrap">
+      <div class="lg-in">
+        <p class="m lg-kicker">{doc.kicker}</p>
+        <h1 class="lg-title">{doc.title}</h1>
+        <p class="m lg-date">วันที่มีผลบังคับใช้: {doc.effectiveDate}</p>
+        <p class="lg-intro">{doc.intro}</p>
+
+        {
+          doc.sections.map((section) => (
+            <section class="lg-sec" id={section.id}>
+              <h2>{section.heading}</h2>
+              {section.paragraphs?.map((p) => <p>{p}</p>)}
+              {section.items && (
+                <ul>
+                  {section.items.map((item) => (
+                    <li>
+                      {item.lead && <strong>{item.lead} </strong>}
+                      {item.text}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          ))
+        }
+
+        <section class="lg-sec lg-contact" id="contact">
+          <h2>{legalContact.heading}</h2>
+          <p>{legalContact.intro}</p>
+          <ul>
+            <li>
+              <strong>{legalContact.providerLabel}</strong> {legalContact.provider}
+            </li>
+            <li>
+              <strong>{legalContact.emailLabel}</strong>{" "}
+              <a href={`mailto:${legalContact.email}`}>{legalContact.email}</a>
+            </li>
+          </ul>
+        </section>
+      </div>
+    </div>
+  </article>
+  <Footer slot="footer" />
+</BaseLayout>
+
+<style>
+  .lg {
+    background: var(--color-ground-light);
+    padding: 64px 0 96px;
+  }
+  .lg-in {
+    max-width: 840px;
+    margin: 0 auto;
+  }
+  .lg-kicker {
+    margin: 0 0 12px;
+    font-size: var(--type-act-kicker-size);
+    letter-spacing: var(--type-act-kicker-letter-spacing);
+    text-transform: uppercase;
+    color: var(--color-link-blue);
+  }
+  .lg-title {
+    margin: 0;
+    font-size: var(--type-act-title-size);
+    line-height: var(--type-act-title-line-height);
+    font-weight: var(--type-act-title-weight);
+    color: var(--color-navy);
+  }
+  .lg-date {
+    margin: 16px 0 0;
+    font-size: 13px;
+    color: var(--color-ink-subtle);
+  }
+  .lg-intro {
+    margin: 24px 0 0;
+    font-size: 17px;
+    line-height: 1.8;
+    color: var(--color-ink);
+  }
+  .lg-sec {
+    margin-top: 44px;
+  }
+  .lg-sec h2 {
+    margin: 0 0 14px;
+    font-size: 22px;
+    line-height: 1.45;
+    font-weight: 600;
+    color: var(--color-navy);
+  }
+  .lg-sec p {
+    margin: 0 0 12px;
+    font-size: var(--type-body-size);
+    line-height: 1.8;
+    color: var(--color-ink-muted);
+  }
+  .lg-sec ul {
+    margin: 0;
+    padding-left: 22px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .lg-sec li {
+    font-size: var(--type-body-size);
+    line-height: 1.8;
+    color: var(--color-ink-muted);
+  }
+  .lg-sec li::marker {
+    color: var(--color-laser-blue);
+  }
+  .lg-sec strong {
+    color: var(--color-ink);
+    font-weight: 600;
+  }
+  .lg-sec a {
+    color: var(--color-link-blue);
+    text-underline-offset: 3px;
+  }
+  .lg-contact {
+    margin-top: 56px;
+    padding: 24px 28px;
+    background: var(--color-white);
+    border: 1px solid var(--color-line);
+    border-radius: var(--radius-card);
+  }
+  @media (max-width: 760px) {
+    .lg {
+      padding: 40px 0 64px;
+    }
+    .lg-title {
+      font-size: var(--type-act-title-size-phone);
+    }
+    .lg-intro {
+      font-size: var(--type-body-size);
+    }
+    .lg-sec {
+      margin-top: 36px;
+    }
+    .lg-sec h2 {
+      font-size: 19px;
+    }
+    .lg-contact {
+      padding: 20px;
+    }
+  }
+</style>
