@@ -199,29 +199,36 @@ describe("resolveDataRoot", () => {
   const resolve = (value: string | undefined, ...execArgv: string[]) =>
     resolveDataRoot({ env: { YANT_DATA_DIR: value, HOME: "/home/from-env" }, execArgv, home: "/home/a" });
   const standard = { dataRoot: "/home/a/.yant/data", warning: undefined };
+  const safe = ["--config=/dev/null", "--no-env-file"];
 
   test.each([
     ["not set", undefined],
     ["empty", ""],
   ])("a variable that is %s gives the folder in the home folder, however the app starts", (_name, value) => {
     expect(resolve(value)).toEqual(standard);
-    expect(resolve(value, "--no-env-file")).toEqual(standard);
-    expect(resolve(value, "--no-env-file", "--env-file=.env")).toEqual(standard);
+    expect(resolve(value, ...safe)).toEqual(standard);
+    expect(resolve(value, ...safe, "--env-file=.env")).toEqual(standard);
   });
 
-  test("an absolute path counts when no env file was loaded", () => {
+  test("an absolute path counts when Bun was told to load no config and no env file", () => {
     const expected = { dataRoot: "/data/ข้อมูล a", warning: undefined };
-    expect(resolve("/data/ข้อมูล a", "--no-env-file")).toEqual(expected);
-    expect(resolve("/data/ข้อมูล a", "--config=/dev/null", "--no-env-file")).toEqual(expected);
+    expect(resolve("/data/ข้อมูล a", ...safe)).toEqual(expected);
+    expect(resolve("/data/ข้อมูล a", ...safe.toReversed())).toEqual(expected);
   });
 
   test.each([
     ["no flag", []],
+    ["only the env file flag", ["--no-env-file"]],
+    ["only the config flag", ["--config=/dev/null"]],
     ["another flag", ["--no-env-files", "--config=/dev/null"]],
-    ["a named env file", ["--no-env-file", "--env-file=.env"]],
-    ["a named env file before the flag", ["--env-file=.env", "--no-env-file"]],
-    ["a named env file as its own argument", ["--no-env-file", "--env-file", ".env"]],
-    ["an env file without a name", ["--no-env-file", "--env-file="]],
+    ["another config file", ["--config=bunfig.toml", "--no-env-file"]],
+    ["a config flag without a name", ["--config=", "--no-env-file"]],
+    // Bun does not read the next argument as the name here, and loads the bunfig.toml of the current folder.
+    ["the config file as its own argument", ["--config", "/dev/null", "--no-env-file"]],
+    ["a named env file", [...safe, "--env-file=.env"]],
+    ["a named env file before the flags", ["--env-file=.env", ...safe]],
+    ["a named env file as its own argument", [...safe, "--env-file", ".env"]],
+    ["an env file without a name", [...safe, "--env-file="]],
   ])("any path is ignored with %s, and the warning does not repeat it", (_name, execArgv) => {
     for (const value of ["/data/chosen", "chosen", "../chosen"]) {
       const { dataRoot, warning } = resolve(value, ...execArgv);
@@ -232,7 +239,7 @@ describe("resolveDataRoot", () => {
   });
 
   test.each(["data", "./data", "../data", "~/data", " /data"])("the relative path %j is an input error", (value) => {
-    expect(() => resolve(value, "--no-env-file")).toThrow(new InputError("YANT_DATA_DIR must be an absolute path"));
+    expect(() => resolve(value, ...safe)).toThrow(new InputError("YANT_DATA_DIR must be an absolute path"));
   });
 });
 
