@@ -220,6 +220,32 @@ describe("fingerprint", () => {
     expect(second).not.toBe(first);
   });
 
+  // Stored results are compared with later scans by these values, so a changed hash turns every known finding into a new
+  // one. The literals were computed outside this code, as the SHA-256 of the key the fingerprinter builds.
+  test("known inputs keep their exact fingerprints", async () => {
+    const files = {
+      "a.ts": 'const id = "one";\nconst id = "two";\nconst id = "three";',
+      "empty.ts": "",
+      "src/ข้อมูล.ts": "\nkey: value",
+    };
+    const hits: Hit[] = [
+      { at: [1, 1, 1, 9] },
+      { at: [2, 1, 2, 9] },
+      { at: [3, 1, 3, 9] },
+      { path: "empty.ts", at: [0, 0, 0, 0] },
+      { rule: "rule-b", path: "src/ข้อมูล.ts", at: [2, 1, 2, 9] },
+    ];
+    const { ports } = setup({ "tool-a": [report(sarif(...hits))] }, files);
+    const result = await runAudit(request, [adapter()], ports);
+    expect(result.findings.map((finding) => finding.fingerprint)).toEqual([
+      "c5d9175b30ae7aae586c4a77c42c3a8c2e71ed530dc6c6dc8e823c0c3fbe1442",
+      "166e76523054ab6a92d8f016b4745675ffc4ef26567c2b58c006a1c88158d3d5",
+      "a2a671a22a1b1aa94e5102f0dded5cde7169d14565542a791bf9749fb6aab545",
+      "d8cc2de92b7df2012b34fbf2d8c841da9d401cf7702f66072ef967ed7121cf36",
+      "3ead60225577024d5d911f3a8c7350ae677a8f3c3db30d7092490f3e191a1ba5",
+    ]);
+  });
+
   test.each([
     ["quoted", (secret: string) => `const ก = "ข้อความไทย"; const k = "${secret}";`],
     ["escaped quotes", (secret: string) => `"{\\"key\\":\\"${secret}\\"}"`],
