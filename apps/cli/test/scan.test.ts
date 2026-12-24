@@ -111,7 +111,8 @@ describe.skipIf(skipGitleaks)("with gitleaks", () => {
     const repo = sampleRepo("clean");
     writeFileSync(join(repo, ".env"), ["A", "B", "C", "D"].map((name) => `${name}=${fakeGithubToken()}\n`).join(""));
     const { result } = await scan(repo);
-    expect(result.findings.map((finding) => finding.location.startLine)).toEqual([1, 2, 3, 4]);
+    const lines = [1, 2, 3, 4].map((startLine) => ({ startLine }));
+    expect(result.findings.map((finding) => finding.location)).toMatchObject(lines);
     expect(new Set(result.findings.map((finding) => finding.fingerprint)).size).toBe(4);
   });
 
@@ -123,7 +124,7 @@ describe.skipIf(skipGitleaks)("with gitleaks", () => {
     lines.splice(2, 0, ...Array(10).fill("console.log('new');"));
     writeFileSync(file, lines.join("\n"));
     const moved = (await scan(repo)).result.findings[0];
-    expect(moved?.location.startLine).toBe(13);
+    expect(moved?.location).toMatchObject({ startLine: 13 });
     expect(moved?.fingerprint).toBe(first?.fingerprint as string);
   });
 

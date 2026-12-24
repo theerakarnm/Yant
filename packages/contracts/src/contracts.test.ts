@@ -50,6 +50,10 @@ const result = {
 };
 const withFinding = (patch: object) => ({ ...result, findings: [{ ...finding, ...patch }] });
 const withPath = (path: string) => withFinding({ location: { ...location, path } });
+const pkg = { ecosystem: "npm", name: "@scope/a", version: "1.0.0", cves: ["CVE-2026-0001"], developmentOnly: false };
+const withPackage = (patch: object) => withFinding({ package: { ...pkg, ...patch } });
+const withStage = (patch: object) => ({ ...result, stages: [{ ...okStage, ...patch }] });
+const { path } = location;
 
 // Every payload runs through Zod and through the exported JSON Schema, so the two cannot drift apart.
 const exported = renderJsonSchemas();
@@ -64,6 +68,33 @@ describe("AuditResultV1", () => {
     ["a failed stage with a note", { ...result, stages: [{ ...okStage, status: "failed", coverageNote: "x" }] }],
     ["an ok stage with a note", { ...result, stages: [{ ...okStage, coverageNote: "2 files skipped" }] }],
     ["codeEvidence without evidenceIds", withFinding({ evidenceIds: [], codeEvidence: { ...location, text: "x" } })],
+    ["a location without a line", withFinding({ location: { path } })],
+    ["evidence without a line", { ...result, evidence: [{ id: "e1", tool: "t", ruleId: "r", location: { path } }] }],
+    ["a data date on an ok stage", withStage({ dataPublishedAt: "2026-01-01T00:00:00Z" })],
+    [
+      "a data date on a failed stage",
+      withStage({ status: "failed", coverageNote: "x", dataPublishedAt: "2026-01-01T00:00:00Z" }),
+    ],
+    ["a package without a fixed version", withPackage({})],
+    ["a package with a fixed version and no CVE", withPackage({ fixedVersion: "1.0.1", cves: [] })],
+    [
+      "a package on a finding with only codeEvidence",
+      {
+        ...result,
+        findings: [{ ...finding, package: pkg, evidenceIds: [], codeEvidence: { ...location, text: "x" } }],
+      },
+    ],
+    ["an ecosystem nobody listed", withPackage({ ecosystem: "new-one" })],
+    [
+      "package text at its limits",
+      withPackage({
+        ecosystem: "e".repeat(32),
+        name: "n".repeat(214),
+        version: "1".repeat(256),
+        fixedVersion: "2".repeat(256),
+      }),
+    ],
+    ["a package name outside ASCII", withPackage({ name: "แพ็กเกจ" })],
     ["dots inside a file name", withPath("a..b/c")],
     ["a backslash and a newline in a file name", withPath("back\\slash\nname.ts")],
   ])("accepts %s", (_name, payload) => {
@@ -82,6 +113,25 @@ describe("AuditResultV1", () => {
     ["a trailing ..", withPath("a/..")],
     ["a .. after a newline", withPath("a\n/../b")],
     ["line 0", withFinding({ location: { ...location, startLine: 0 } })],
+    ["a startLine without an endLine", withFinding({ location: { path, startLine: 3 } })],
+    ["an endLine without a startLine", withFinding({ location: { path, endLine: 3 } })],
+    ["an unknown key in a location without a line", withFinding({ location: { path, column: 1 } })],
+    ["a data date that is not a datetime", withStage({ dataPublishedAt: "2026-01-01" })],
+    ["a data date that is a number", withStage({ dataPublishedAt: 1767225600 })],
+    ["an unknown key in a package", withPackage({ license: "MIT" })],
+    ["a package without developmentOnly", withPackage({ developmentOnly: undefined })],
+    ["developmentOnly as text", withPackage({ developmentOnly: "false" })],
+    ["a package without cves", withPackage({ cves: undefined })],
+    ["a cve that is not text", withPackage({ cves: [1] })],
+    ["an empty ecosystem", withPackage({ ecosystem: "" })],
+    ["an ecosystem over 32 characters", withPackage({ ecosystem: "e".repeat(33) })],
+    ["an empty package name", withPackage({ name: "" })],
+    ["a package name over 214 characters", withPackage({ name: "n".repeat(215) })],
+    ["a newline in a package name", withPackage({ name: "a\n" })],
+    ["an escape character in a version", withPackage({ version: "1\u001b[2J" })],
+    ["a version over 256 characters", withPackage({ version: "1".repeat(257) })],
+    ["a C1 control character in a fixed version", withPackage({ fixedVersion: "1\u0085" })],
+    ["an empty fixed version", withPackage({ fixedVersion: "" })],
     ["an unknown severity", withFinding({ severity: "urgent" })],
     ["a score above 100", { ...result, score: { ...result.score, categories: { security: 101 } } }],
   ])("rejects %s", (_name, payload) => {
