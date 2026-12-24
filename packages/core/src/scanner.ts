@@ -25,6 +25,8 @@ export interface ScanContext {
   sourceRoot: string;
   /** Absolute path the tool must write its report to. It is outside the scanned copy and new for every attempt. */
   reportPath: string;
+  /** Absolute path of the folder with the data that `ScannerAdapter.dataId` asks for. Set whenever the adapter has one. */
+  dataDir?: string;
 }
 
 /** What an exit code of a tool means. With `read: false` the report is never opened and `note` says what went wrong. */
@@ -35,6 +37,8 @@ export interface CommandSpec {
   argv: readonly [string, ...string[]];
   timeoutMs: number;
   reportPath: string;
+  /** Variables for the tool, added to the few the sandbox sets. Replacing one of those fails the stage. */
+  env?: Readonly<Record<string, string>>;
   /** A code that is not listed is a crash: it fails the attempt and is tried once more. */
   exitCodes: Readonly<Record<number, ExitCodeMeaning>>;
 }
@@ -91,6 +95,11 @@ export interface ScannerAdapter {
    * gap for every ecosystem of the repo that no scanner lists.
    */
   ecosystems: readonly Ecosystem[];
+  /**
+   * Names the installed data the tool compares against, such as a vulnerability database. Without that data the stage
+   * fails and the tool never starts. Leave it out for a tool that needs none.
+   */
+  dataId?: string;
   appliesTo(target: ScanTarget): boolean;
   command(context: ScanContext): CommandSpec;
   /**

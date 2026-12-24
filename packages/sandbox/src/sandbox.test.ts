@@ -3,7 +3,10 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import type { ScannerAdapter } from "@yant/core";
+import { auditDirectory } from "./audit-directory.ts";
 import { runCommand } from "./command.ts";
+import { readScannerData } from "./scanner-data.ts";
 import { InputError, prepareWorkspace } from "./workspace.ts";
 
 const hostTemp = process.env.TMPDIR;
@@ -125,6 +128,24 @@ describe("runCommand", () => {
     expect(names.filter((name) => !shellOwn.includes(name)).sort()).toEqual(["HOME", "LANG", "PATH", "TMPDIR"]);
   });
 
+  test("adds the variables a command asks for", async () => {
+    const spec = { argv: ["env"] as const, timeoutMs: 5000, reportPath: join(temp, "none"), exitCodes };
+    const outcome = await runCommand({ ...spec, env: { DB_FOLDER: "/data/ข้อมูล a=b" } }, temp, temp);
+    if (outcome.status !== "exited") throw new Error(outcome.status);
+    expect(outcome.stdout).toContain("DB_FOLDER=/data/ข้อมูล a=b\n");
+    expect(outcome.stdout).toContain(`HOME=${temp}\n`);
+  });
+
+  test.each(["PATH", "HOME", "TMPDIR", "LANG"])("does not start a command that sets %s", async (name) => {
+    const marker = join(temp, `started-with-${name}`);
+    const spec = { argv: ["/usr/bin/touch", marker] as const, timeoutMs: 5000, reportPath: marker, exitCodes };
+    expect(await runCommand({ ...spec, env: { OTHER: "1", [name]: "/elsewhere" } }, temp, temp)).toEqual({
+      status: "failed",
+      reason: "The scanner tried to replace an environment variable that the engine sets.",
+    });
+    expect(existsSync(marker)).toBe(false);
+  });
+
   test("does not expand arguments", async () => {
     const spec = { timeoutMs: 5000, reportPath: join(temp, "none"), exitCodes };
     const outcome = await runCommand({ ...spec, argv: ["echo", "$HOME; id"] }, temp, temp);
@@ -170,5 +191,120 @@ describe("runCommand", () => {
     await chmod(tool, 0o600);
     const spec = { argv: [tool] as const, timeoutMs: 1000, reportPath: tool, exitCodes };
     expect((await runCommand(spec, temp, temp)).status).toBe("failed");
+  });
+});
+
+describe("readScannerData", () => {
+  const valid = { publishedAt: "2026-01-02T03:04:05Z", sha256: "0".repeat(64), bytes: 1 };
+  /** A new data root whose "db" folder holds this data.json. */
+  const rootWith = (content: string | Uint8Array) => makeRepo({ "db/data.json": content });
+
+  test("returns the folder and the date, and ignores fields it does not know", async () => {
+    const root = await rootWith(JSON.stringify({ ...valid, source: "elsewhere" }));
+    expect(await readScannerData(root, "db")).toEqual({ dir: join(root, "db"), publishedAt: valid.publishedAt });
+  });
+
+  test("follows a link, because people may keep large data on another disk", async () => {
+    const root = await makeRepo({});
+    await symlink(join(await rootWith(JSON.stringify(valid)), "db"), join(root, "db"));
+    expect(await readScannerData(root, "db")).toMatchObject({ publishedAt: valid.publishedAt });
+  });
+
+  test.each([
+    ["is empty", ""],
+    ["is cut off", JSON.stringify(valid).slice(0, -5)],
+    ["is null", "null"],
+    ["is a list", JSON.stringify([valid])],
+    ["is in UTF-16", Buffer.from(JSON.stringify(valid), "utf16le")],
+    ["is far too large", JSON.stringify({ ...valid, filler: "x".repeat(70_000) })],
+    ...Object.entries({
+      "has no date": { publishedAt: undefined },
+      "has a date that is a number": { publishedAt: 1_767_323_045 },
+      "has a date without a time": { publishedAt: "2026-01-02" },
+      "has an HTTP date": { publishedAt: "Fri, 02 Jan 2026 03:04:05 GMT" },
+      "has a date with an offset": { publishedAt: "2026-01-02T03:04:05+07:00" },
+      "has a day that does not exist": { publishedAt: "2026-02-30T03:04:05Z" },
+      "has text after the date": { publishedAt: `${valid.publishedAt}\nmore` },
+      "has no checksum": { sha256: undefined },
+      "has a short checksum": { sha256: "0".repeat(63) },
+      "has a checksum that is not hexadecimal": { sha256: "g".repeat(64) },
+      "has no size": { bytes: undefined },
+      "has a size of 0": { bytes: 0 },
+      "has a negative size": { bytes: -1 },
+      "has half a byte": { bytes: 1.5 },
+      "has a size that is text": { bytes: "1" },
+    }).map(([name, patch]) => [name, JSON.stringify({ ...valid, ...patch })]),
+  ] as [string, string | Uint8Array][])("finds nothing when data.json %s", async (_name, content) => {
+    expect(await readScannerData(await rootWith(content), "db")).toBeUndefined();
+  });
+
+  test("finds nothing without a root, a folder or a regular file, and does not wait for a pipe", async () => {
+    const root = await makeRepo({ "folder/data.json/a": "", "empty/a": "", "pipe/a": "" });
+    expect(Bun.spawnSync(["mkfifo", join(root, "pipe/data.json")]).exitCode).toBe(0);
+    for (const id of ["folder", "empty", "missing", "pipe"]) {
+      expect(await readScannerData(root, id)).toBeUndefined();
+    }
+    expect(await readScannerData(join(root, "missing"), "db")).toBeUndefined();
+  });
+});
+
+describe("auditDirectory", () => {
+  /** Reports one finding, but only when it can read the file that belongs to its data. */
+  const tool = (env: Record<string, string> = {}): ScannerAdapter => ({
+    id: "tool-a",
+    stage: "B2.tool-a",
+    category: "security",
+    toolVersion: "1.2.3",
+    ecosystems: [],
+    dataId: "db",
+    appliesTo: () => true,
+    command: ({ reportPath, dataDir }) => ({
+      argv: ["/bin/sh", "-c", 'cat "$DB_FOLDER/advisories" > "$1"', "sh", reportPath],
+      timeoutMs: 60_000,
+      reportPath,
+      env: { DB_FOLDER: String(dataDir), ...env },
+      exitCodes: { 0: { read: true } },
+    }),
+    toSarif: (output) => JSON.parse(output.report),
+    describe: () => ({ category: "security", severity: "low", confidence: "high", titleTh: "ก", impactTh: "ข" }),
+  });
+  const audit = async (dataRoot: string, adapter = tool()) =>
+    auditDirectory(await makeRepo({ "a.ts": "a" }), {
+      jobId: crypto.randomUUID(),
+      tier: "basic",
+      adapters: [adapter],
+      dataRoot,
+      log: () => {},
+    });
+  const makeData = () => {
+    const physicalLocation = { artifactLocation: { uri: "source/a.ts" } };
+    const advisories = { runs: [{ results: [{ ruleId: "rule-a", locations: [{ physicalLocation }] }] }] };
+    return makeRepo({
+      "db/advisories": JSON.stringify(advisories),
+      "db/data.json": JSON.stringify({ publishedAt: "2026-01-02T03:04:05Z", sha256: "0".repeat(64), bytes: 1 }),
+    });
+  };
+
+  test("gives a tool the data from the data root", async () => {
+    const { stages, findings } = await audit(await makeData());
+    expect(stages[0]).toMatchObject({ status: "ok", dataPublishedAt: "2026-01-02T03:04:05Z" });
+    expect(findings).toHaveLength(1);
+  });
+
+  test("a data root that does not exist fails the stage and not the audit", async () => {
+    const { stages } = await audit(join(temp, "no-data"));
+    expect(stages[0]).toMatchObject({
+      status: "failed",
+      coverageNote: "The data this scanner needs is not installed.",
+    });
+  });
+
+  test("a tool that replaces an engine variable gets a failed stage", async () => {
+    const { stages, findings } = await audit(await makeData(), tool({ HOME: "/elsewhere" }));
+    expect(stages[0]).toMatchObject({
+      status: "failed",
+      coverageNote: expect.stringContaining("environment variable"),
+    });
+    expect(findings).toEqual([]);
   });
 });

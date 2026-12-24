@@ -3,6 +3,8 @@
 // bunfig.toml preload scripts and load its .env before this file starts.
 import { randomUUID } from "node:crypto";
 import { writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { auditDirectory, InputError } from "@yant/sandbox";
 import { gitleaks } from "@yant/scanner-gitleaks";
@@ -15,6 +17,7 @@ async function main(): Promise<void> {
     jobId: randomUUID(),
     tier: "basic",
     adapters: [gitleaks],
+    dataRoot: join(homedir(), ".yant", "data"),
     log: (message) => console.error(`yant: ${message}`),
     ...(out === undefined ? {} : { ignoreFile: out }),
   });
