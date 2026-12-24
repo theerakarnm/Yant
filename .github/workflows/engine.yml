@@ -2,7 +2,7 @@ name: engine
 
 on:
   push:
-    branches: [main]
+    branches: [main, develop]
     paths: &engine-paths
       - ".dockerignore"
       - ".github/workflows/engine.yml"
