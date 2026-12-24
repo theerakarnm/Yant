@@ -29,6 +29,14 @@ bun run image:scan      # builds the yant-scan image (docker, or CONTAINER_ENGIN
 `dev`, `build`, `lint`, `typecheck`, `test` and `deps:check` belong to the landing site.
 Tests that need gitleaks print a skip message when it is not on `PATH`; CI fails instead.
 
+## Git hooks
+
+`bun install` points git at `.githooks/`.
+`commit-msg` checks the commit message.
+`pre-push` runs `bun run check`.
+Never bypass a hook with `--no-verify`.
+`wip:`, `fixup!` and `squash!` are fine locally but must be squashed before the pull request, because the `commit-messages` CI check rejects them.
+
 ## Dependency direction
 
 `apps/*` -> `packages/sandbox`, `packages/scanners/*` -> `packages/core` -> `packages/contracts`

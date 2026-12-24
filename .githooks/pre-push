@@ -1,0 +1,4 @@
+#!/bin/sh
+# Git hands hooks repository variables that would redirect the git commands run by tests.
+unset $(git rev-parse --local-env-vars)
+exec bun run check
