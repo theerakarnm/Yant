@@ -89,6 +89,7 @@ export async function prepareWorkspace(directory: string, options: PrepareOption
       root,
       toolDir,
       sourceDir,
+      sourceRoot: copyDir,
       reportDir,
       contentHash: hashContent(hashes),
       files: hashes.map(([path]) => path),

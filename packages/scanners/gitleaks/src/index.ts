@@ -10,6 +10,7 @@ export const gitleaks: ScannerAdapter = {
   category: "security",
   // Not read from the report: gitleaks always writes v8.0.0 there.
   toolVersion: GITLEAKS_VERSION,
+  ecosystems: [],
   appliesTo: () => true,
 
   // The scanned repo must not be able to switch the scan off:
@@ -34,19 +35,20 @@ export const gitleaks: ScannerAdapter = {
     ],
     timeoutMs: DEFAULT_TIMEOUT_MS,
     reportPath,
-    successExitCodes: [0],
+    exitCodes: { 0: { read: true } },
   }),
 
   toSarif: (output) => repairRegions(output.report),
-  describe: describeRule,
+  describe: ({ ruleId }) => describeRule(ruleId),
 
   // gitleaks silently skips files by name or type, for example lock files, *.svg and any name that contains ".br".
   // Its byte count is the only trace of that.
-  coverageNote: ({ stderr }, scannedBytes) => {
+  coverage: ({ stderr }, { totalBytes }) => {
     const count = /scanned ~(\d+) bytes/.exec(stderr)?.[1];
-    if (count === undefined) return "gitleaks did not say how much it scanned.";
-    const missing = scannedBytes - Number(count);
-    return missing > 0 ? `gitleaks skipped files with ${missing} of ${scannedBytes} bytes.` : undefined;
+    if (count === undefined) return { status: "ok", note: "gitleaks did not say how much it scanned." };
+    const missing = totalBytes - Number(count);
+    if (missing <= 0) return undefined;
+    return { status: "ok", note: `gitleaks skipped files with ${missing} of ${totalBytes} bytes.` };
   },
 };
 

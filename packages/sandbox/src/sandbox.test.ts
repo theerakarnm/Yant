@@ -53,6 +53,8 @@ describe("prepareWorkspace", () => {
     expect(workspace.coverageNote).toMatch(/3 links/);
     expect(workspace.coverageNote).toMatch(/folders named \.next, dist, node_modules/);
     expect(readdirSync(workspace.toolDir)).toEqual(["source"]);
+    expect(workspace.sourceRoot).toBe(join(workspace.toolDir, workspace.sourceDir));
+    expect(readFileSync(join(workspace.sourceRoot, "src/a.ts"), "utf8")).toBe("a");
     await workspace.cleanUp();
     expect(existsSync(workspace.root)).toBe(false);
   });
@@ -80,12 +82,9 @@ describe("prepareWorkspace", () => {
 });
 
 describe("runCommand", () => {
+  const exitCodes = { 0: { read: true }, 3: { read: false, note: "Nothing to scan.", retry: false } } as const;
   const run = (script: string, timeoutMs = 5000) =>
-    runCommand(
-      { argv: ["/bin/sh", "-c", script], timeoutMs, reportPath: join(temp, "report"), successExitCodes: [0] },
-      temp,
-      temp,
-    );
+    runCommand({ argv: ["/bin/sh", "-c", script], timeoutMs, reportPath: join(temp, "report"), exitCodes }, temp, temp);
 
   test("passes no host environment on", async () => {
     process.env.YANT_TEST_HOST_VALUE = "from-the-host";
@@ -99,7 +98,7 @@ describe("runCommand", () => {
   });
 
   test("does not expand arguments", async () => {
-    const spec = { timeoutMs: 5000, reportPath: join(temp, "none"), successExitCodes: [0] };
+    const spec = { timeoutMs: 5000, reportPath: join(temp, "none"), exitCodes };
     const outcome = await runCommand({ ...spec, argv: ["echo", "$HOME; id"] }, temp, temp);
     expect(outcome).toMatchObject({ status: "exited", stdout: "$HOME; id\n", report: undefined });
   });
@@ -128,11 +127,20 @@ describe("runCommand", () => {
     expect((await run(`head -c 21000000 /dev/zero > "${join(temp, "report")}"`)).status).toBe("failed");
   });
 
+  test("an exit code that means failure leaves the report closed", async () => {
+    const path = join(temp, "report");
+    const outcomes = [
+      await run(`echo '{}' > "${path}"; exit 3`),
+      await run(`head -c 21000000 /dev/zero > "${path}"; exit 3`),
+    ];
+    for (const outcome of outcomes) expect(outcome).toMatchObject({ status: "exited", exitCode: 3, report: undefined });
+  });
+
   test("a file that is not executable is a failure, not a crash", async () => {
     const tool = join(temp, "tool");
     await writeFile(tool, "");
     await chmod(tool, 0o600);
-    const spec = { argv: [tool] as const, timeoutMs: 1000, reportPath: tool, successExitCodes: [0] };
+    const spec = { argv: [tool] as const, timeoutMs: 1000, reportPath: tool, exitCodes };
     expect((await runCommand(spec, temp, temp)).status).toBe("failed");
   });
 });

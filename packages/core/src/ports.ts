@@ -9,6 +9,8 @@ export type CommandOutcome =
 export interface Workspace {
   /** See `ScanContext.sourceDir`. */
   sourceDir: string;
+  /** See `ScanContext.sourceRoot`. */
+  sourceRoot: string;
   /** Absolute path of an empty folder outside the scanned copy. */
   reportDir: string;
   contentHash: string;
