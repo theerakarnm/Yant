@@ -2,14 +2,18 @@ import { expect, test } from "bun:test";
 import type { Category, Finding } from "@yant/contracts";
 import { scoreFindings } from "./scoring.ts";
 
-type Scored = Pick<Finding, "category" | "severity" | "confidence" | "status">;
+type Scored = Pick<Finding, "category" | "severity" | "confidence" | "status" | "sources">;
+const from = (...tools: string[]): Scored["sources"] => tools.map((tool) => ({ tool, ruleId: "rule-a" }));
 const finding = (patch: Partial<Scored> = {}): Scored => ({
   category: "security",
   severity: "high",
   confidence: "high",
   status: "open",
+  sources: from("tool-a"),
   ...patch,
 });
+const criticals = (count: number, ...tools: string[]) =>
+  Array.from({ length: count }, () => finding({ severity: "critical", sources: from(...tools) }));
 const security: Category[] = ["security"];
 
 test.each([
@@ -19,7 +23,49 @@ test.each([
   ["high with medium confidence", [finding({ confidence: "medium" })], security, true, 88, "amber"],
   ["medium with low confidence", [finding({ severity: "medium", confidence: "low" })], security, true, 97.6, "green"],
   ["info only", [finding({ severity: "info" })], security, true, 100, "green"],
-  ["the floor", Array(6).fill(finding({ severity: "critical" })), security, true, 0, "red"],
+  ["the limit of one tool", criticals(6, "tool-a"), security, true, 50, "red"],
+  ["the floor", ["a", "b", "c"].flatMap((tool) => criticals(2, tool)), security, true, 0, "red"],
+  ["50 critical packages", criticals(50, "packages"), security, true, 50, "red"],
+  [
+    "50 critical packages and 2 critical secrets",
+    [...criticals(50, "packages"), ...criticals(2, "secrets")],
+    security,
+    true,
+    0,
+    "red",
+  ],
+  [
+    "one tool at its limit and another below",
+    [...criticals(3, "a"), finding({ sources: from("b") })],
+    security,
+    true,
+    30,
+    "red",
+  ],
+  [
+    "findings that name the same tool first",
+    [...criticals(1, "a", "b"), ...criticals(1, "a", "c")],
+    security,
+    true,
+    50,
+    "red",
+  ],
+  [
+    "findings that name the same tool second",
+    [...criticals(1, "a", "c"), ...criticals(1, "b", "c")],
+    security,
+    true,
+    20,
+    "red",
+  ],
+  [
+    "one high finding hidden by the limit",
+    [...Array(7).fill(finding({ severity: "medium" })), finding()],
+    security,
+    true,
+    50,
+    "amber",
+  ],
   ["a false positive", [finding({ severity: "critical", status: "false_positive" })], security, true, 100, "green"],
   ["a failed scan", [], [], false, null, null],
   ["a partly failed scan", [], security, false, 100, null],
@@ -32,4 +78,10 @@ test.each([
     light,
     complete,
   });
+});
+
+test("the limit of a tool counts for each category on its own", () => {
+  const findings = (["security", "quality"] as const).flatMap((category) => Array(3).fill(finding({ category })));
+  const assessed = new Set<Category>(["security", "quality"]);
+  expect(scoreFindings({ findings, assessed, complete: true }).categories).toMatchObject({ security: 50, quality: 50 });
 });
