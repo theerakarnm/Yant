@@ -21,7 +21,7 @@ Every step also needs this:
 - [x] `bun run check` passes with gitleaks on `PATH`, and no test is skipped.
 - [x] `bun run build:engine` and `bun run test:packed` pass.
 - [x] `bun run schema` changes no file.
-- [ ] `bun run image:scan` and `bun run test:image` pass.
+- [x] `bun run image:scan` and `bun run test:image` pass.
 - [x] The `engine` workflow is green on `main`.
 
 ## 2. osv-scanner with an offline database
