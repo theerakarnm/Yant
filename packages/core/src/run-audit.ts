@@ -12,9 +12,9 @@ import {
 import { groupFindings } from "./dedup.ts";
 import { findUncheckedEcosystems, listDependencyFiles, readNpmManifests } from "./dependency-files.ts";
 import { createFingerprinter } from "./fingerprint.ts";
-import type { AuditPorts, CommandOutcome } from "./ports.ts";
+import type { AuditPorts, CommandOutcome, ScannerData } from "./ports.ts";
 import { compareFindings, normalizeSarif, type RawFinding } from "./sarif.ts";
-import type { CommandOutput, CommandSpec, Ecosystem, ScannerAdapter, ScanTarget } from "./scanner.ts";
+import type { CommandOutput, CommandSpec, Ecosystem, ScanContext, ScannerAdapter, ScanTarget } from "./scanner.ts";
 import { scoreFindings } from "./scoring.ts";
 import { detectStack } from "./stack.ts";
 
@@ -114,23 +114,46 @@ async function runStage(adapter: ScannerAdapter, audit: Audit): Promise<{ stage:
   const { ports } = audit;
   const startedAt = ports.now();
   ports.log(`${adapter.stage}: started`);
-  let attempt = await runAttempt(adapter, audit, 1);
+  const data = await findData(adapter, ports);
+  let attempt =
+    adapter.dataId !== undefined && data === undefined
+      ? failed("The data this scanner needs is not installed.", false)
+      : await runAttempt(adapter, audit, 1, data?.dir);
   if (attempt.canRetry) {
     ports.log(`${adapter.stage}: failed, trying once more`);
-    attempt = await runAttempt(adapter, audit, 2);
+    attempt = await runAttempt(adapter, audit, 2, data?.dir);
   }
   // A stage that is not ok must say why, or the result would be invalid. An adapter can return an empty note.
   const reason = attempt.note?.trim() || (attempt.status === "ok" ? undefined : "The scanner gave no reason.");
   const notes = [reason, ports.workspace.coverageNote].filter((note) => note !== undefined);
-  const stage = stageRun(adapter, attempt.status, ports.now() - startedAt, notes.join(" "));
+  const stage = stageRun(adapter, attempt.status, ports.now() - startedAt, notes.join(" "), data?.publishedAt);
   ports.log(`${adapter.stage}: ${attempt.status}`);
   return { stage, findings: attempt.findings };
 }
 
-async function runAttempt(adapter: ScannerAdapter, audit: Audit, number: number): Promise<Attempt> {
+async function findData({ dataId }: ScannerAdapter, ports: AuditPorts): Promise<ScannerData | undefined> {
+  if (dataId === undefined) return undefined;
+  try {
+    return await ports.scannerData(dataId);
+  } catch {
+    return undefined; // Data that cannot be looked up is as useless as missing data, and must not end the audit.
+  }
+}
+
+async function runAttempt(
+  adapter: ScannerAdapter,
+  audit: Audit,
+  number: number,
+  dataDir: string | undefined,
+): Promise<Attempt> {
   const { ports, target, files, deadline } = audit;
   const { sourceDir, sourceRoot, reportDir } = ports.workspace;
-  const context = { sourceDir, sourceRoot, reportPath: `${reportDir}/${adapter.id}-${number}.sarif` };
+  const context: ScanContext = {
+    sourceDir,
+    sourceRoot,
+    reportPath: `${reportDir}/${adapter.id}-${number}.sarif`,
+    ...(dataDir === undefined ? {} : { dataDir }),
+  };
   const spec = adapter.command(context);
   const timeoutMs = Math.min(spec.timeoutMs, deadline - ports.now());
   if (timeoutMs <= 0) return timedOut("The time budget ran out before the scan.");
@@ -183,8 +206,15 @@ function stageRun(
   status: StageRun["status"],
   durationMs: number,
   note: string,
+  dataPublishedAt?: string,
 ): StageRun {
-  const base = { stage, toolVersion, durationMs, costUsd: 0 };
+  const base = {
+    stage,
+    toolVersion,
+    durationMs,
+    costUsd: 0,
+    ...(dataPublishedAt === undefined ? {} : { dataPublishedAt }),
+  };
   if (status === "ok") return note === "" ? { ...base, status } : { ...base, status, coverageNote: note };
   return { ...base, status, coverageNote: note };
 }

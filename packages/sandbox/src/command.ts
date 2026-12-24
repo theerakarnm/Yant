@@ -10,7 +10,12 @@ const running = new Set<number>();
 
 /** Runs one tool without a shell, with no host environment except PATH, and kills everything it started on timeout. */
 export async function runCommand(spec: CommandSpec, cwd: string, home: string): Promise<CommandOutcome> {
-  const outcome = await runProcess(spec, cwd, home);
+  const engineEnv = { PATH: process.env.PATH ?? "", HOME: home, TMPDIR: home, LANG: "C.UTF-8" };
+  // The sandbox keeps the tool away from the user's own files with these, so an adapter may add but not replace.
+  if (Object.keys(spec.env ?? {}).some((name) => Object.hasOwn(engineEnv, name))) {
+    return { status: "failed", reason: "The scanner tried to replace an environment variable that the engine sets." };
+  }
+  const outcome = await runProcess(spec, cwd, { ...engineEnv, ...spec.env });
   // Any other exit code decides the outcome by itself, whatever the tool left in the report.
   if (outcome.status !== "exited" || !spec.exitCodes[outcome.exitCode]?.read) return outcome;
   const info = await lstat(spec.reportPath).catch(() => undefined);
@@ -19,12 +24,12 @@ export async function runCommand(spec: CommandSpec, cwd: string, home: string): 
   return { ...outcome, report: await readFile(spec.reportPath, "utf8") };
 }
 
-function runProcess(spec: CommandSpec, cwd: string, home: string): Promise<CommandOutcome> {
+function runProcess(spec: CommandSpec, cwd: string, env: Record<string, string>): Promise<CommandOutcome> {
   return new Promise((resolve) => {
     const [command, ...args] = spec.argv;
     const child = spawn(command, args, {
       cwd,
-      env: { PATH: process.env.PATH ?? "", HOME: home, TMPDIR: home, LANG: "C.UTF-8" },
+      env,
       stdio: ["ignore", "pipe", "pipe"],
       detached: true, // Its own process group, so the timeout can kill grandchildren too.
     });

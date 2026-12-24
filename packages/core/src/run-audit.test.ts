@@ -97,6 +97,7 @@ function setup(
       clock += 1000;
       return outcomes[spec.argv[0]]?.shift() ?? { status: "not-found" };
     },
+    scannerData: async () => undefined,
     now: () => clock,
     newId: () => `id-${++id}`,
     log: () => {},
@@ -288,6 +289,143 @@ describe("the adapter interface", () => {
       package: packageOf("rule-b"),
     });
   });
+});
+
+describe("scanner data", () => {
+  const data = { dir: "/data/db-a", publishedAt: "2026-01-02T03:04:05Z" };
+  const withData = (patch: Partial<ScannerAdapter> = {}) =>
+    adapter("tool-a", {
+      dataId: "db-a",
+      command: ({ reportPath, dataDir }) => ({
+        argv: ["tool-a"],
+        timeoutMs: 180_000,
+        reportPath,
+        env: { DB_FOLDER: String(dataDir) },
+        exitCodes: {
+          0: { read: true },
+          127: { read: false, note: "The scanner could not read a lockfile or its database.", retry: false },
+        },
+      }),
+      ...patch,
+    });
+  /** Finds the data unless told otherwise, and records which ids core asked for. */
+  const setupData = (
+    outcomes: Record<string, CommandOutcome[]>,
+    find: AuditPorts["scannerData"] = async () => data,
+  ) => {
+    const { ports, calls } = setup(outcomes);
+    const lookups: string[] = [];
+    ports.scannerData = (id) => {
+      lookups.push(id);
+      return find(id);
+    };
+    return { ports, calls, lookups };
+  };
+
+  test("its folder reaches the adapter, the environment reaches the command, and its date reaches the stage", async () => {
+    const seen: unknown[] = [];
+    const spy = withData({
+      toSarif: (output, context) => {
+        seen.push(context.dataDir);
+        return JSON.parse(output.report);
+      },
+      coverage: (_output, _target, context) => {
+        seen.push(context.dataDir);
+        return undefined;
+      },
+    });
+    const { ports, calls, lookups } = setupData({ "tool-a": [report(sarif())] });
+    const { stages, score } = await runAudit(request, [spy], ports);
+    expect(lookups).toEqual(["db-a"]);
+    expect(calls.map((call) => call.env)).toEqual([{ DB_FOLDER: "/data/db-a" }]);
+    expect(seen).toEqual(["/data/db-a", "/data/db-a"]);
+    expect(stages[0]).toMatchObject({ status: "ok", dataPublishedAt: "2026-01-02T03:04:05Z" });
+    expect(score.complete).toBe(true);
+  });
+
+  test.each([
+    ["a missing tool", [{ status: "not-found" }], "failed"],
+    ["a timeout", [{ status: "timeout" }], "timeout"],
+    ["an exit code that means failure", [report(undefined, 127)], "failed"],
+    ["two crashes", [report("", 1), report("", 1)], "failed"],
+  ] as [string, CommandOutcome[], string][])("its date is on the stage after %s", async (_name, outcomes, status) => {
+    const { ports, lookups } = setupData({ "tool-a": outcomes });
+    const { stages } = await runAudit(request, [withData()], ports);
+    expect(stages[0]).toMatchObject({ status, dataPublishedAt: "2026-01-02T03:04:05Z" });
+    expect(lookups).toEqual(["db-a"]);
+  });
+
+  test.each([
+    ["is missing", async () => undefined],
+    ["cannot be looked up", () => Promise.reject(new Error("text from the disk"))],
+    [
+      "makes the lookup crash",
+      () => {
+        throw new Error("text from the disk");
+      },
+    ],
+  ] as [string, AuditPorts["scannerData"]][])("data that %s fails one stage and starts no command", async (_, find) => {
+    const { ports, calls, lookups } = setupData({ "tool-b": [report(sarif({ at: [1, 1, 1, 9] }))] }, find);
+    const result = await runAudit(request, [withData(), adapter("tool-b")], ports);
+    expect(result.stages.map((stage) => stage.status)).toEqual(["failed", "ok"]);
+    expect(result.stages[0]?.coverageNote).toBe("The data this scanner needs is not installed.");
+    expect(result.stages[0]).not.toHaveProperty("dataPublishedAt");
+    expect(calls.map((call) => call.argv[0])).toEqual(["tool-b"]);
+    expect(lookups).toEqual(["db-a"]);
+    expect(result.findings).toHaveLength(1);
+    expect(result.score.complete).toBe(false);
+    expect(JSON.stringify(result)).not.toContain("text from the disk");
+  });
+
+  test("a skipped scanner and one that needs no data look nothing up", async () => {
+    const { ports, lookups } = setupData({ "tool-b": [report(sarif())] });
+    const { stages } = await runAudit(request, [withData({ appliesTo: () => false }), adapter("tool-b")], ports);
+    expect(stages.map((stage) => stage.status)).toEqual(["skipped", "ok"]);
+    for (const stage of stages) expect(stage).not.toHaveProperty("dataPublishedAt");
+    expect(lookups).toEqual([]);
+  });
+
+  test.each([
+    ["a missing tool", [{ status: "not-found" }], data, "failed", "The scanner is not installed.", 1],
+    ["missing data", [], undefined, "failed", "The data this scanner needs is not installed.", 0],
+    [
+      "a corrupt lockfile",
+      [report(undefined, 127)],
+      data,
+      "failed",
+      "The scanner could not read a lockfile or its database.",
+      1,
+    ],
+    ["a timeout", [{ status: "timeout" }], data, "timeout", "The scanner was stopped after 180 seconds.", 1],
+  ] as [string, CommandOutcome[], typeof data | undefined, string, string, number][])(
+    "%s keeps the finding of the other scanner",
+    async (_name, outcomes, found, status, note, attempts) => {
+      const secret = report(sarif({ rule: "rule-b", at: [1, 1, 1, 9] }));
+      const { ports, calls } = setupData({ "tool-a": outcomes, "tool-b": [secret] }, async () => found);
+      const result = await runAudit(request, [withData(), adapter("tool-b")], ports);
+      expect(result.stages[0]).toMatchObject({ status, coverageNote: note });
+      expect(result.stages[1]).toMatchObject({ status: "ok" });
+      expect(calls.filter((call) => call.argv[0] === "tool-a")).toHaveLength(attempts);
+      expect(result.findings.map((finding) => finding.sources)).toEqual([[{ tool: "tool-b", ruleId: "rule-b" }]]);
+      expect(result.score).toMatchObject({ complete: false, light: "amber" });
+    },
+  );
+});
+
+test("the second command starts before the first one ends", async () => {
+  const { ports } = setup({});
+  const events: string[] = [];
+  ports.scannerData = async () => ({ dir: "/data/db-b", publishedAt: "2026-01-02T03:04:05Z" });
+  ports.runCommand = async ({ argv: [tool] }) => {
+    events.push(`${tool} starts`);
+    // A timer fires only after everything that is ready to run has run, so no delay has to be guessed.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    events.push(`${tool} ends`);
+    return report(sarif({ rule: `rule of ${tool}`, at: [1, 1, 1, 9] }));
+  };
+  const { findings } = await runAudit(request, [adapter("tool-a"), adapter("tool-b", { dataId: "db-b" })], ports);
+  expect(events).toEqual(["tool-a starts", "tool-b starts", "tool-a ends", "tool-b ends"]);
+  expect(findings).toHaveLength(2);
 });
 
 // An adapter builds its answers from the report, so a hostile repo can shape them. The worst it may cost is one stage.

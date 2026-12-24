@@ -1,5 +1,5 @@
 export type { DependencyFile } from "./dependency-files.ts";
-export type { AuditPorts, CommandOutcome, Workspace } from "./ports.ts";
+export type { AuditPorts, CommandOutcome, ScannerData, Workspace } from "./ports.ts";
 export { type AuditRequest, ENGINE_VERSION, runAudit } from "./run-audit.ts";
 export {
   type CommandOutput,

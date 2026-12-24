@@ -1,5 +1,7 @@
 #!/usr/bin/env -S bun --config=/dev/null --no-env-file
 import { readFile } from "node:fs/promises";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { type JobManifestV1, jobManifestV1Schema } from "@yant/contracts";
 import { auditDirectory, InputError } from "@yant/sandbox";
@@ -20,6 +22,7 @@ async function main(): Promise<void> {
     tier: manifest.tier,
     maxMinutes: manifest.budget.maxMinutes,
     adapters: [gitleaks],
+    dataRoot: join(homedir(), ".yant", "data"),
     log: (message) => console.error(`yant-runner: ${message}`),
   });
   await writeResult(output, `${JSON.stringify(result, null, 2)}\n`);

@@ -185,6 +185,7 @@ describe("without a working gitleaks", () => {
         tier: "basic",
         maxMinutes: 1 / 60,
         adapters: [gitleaks],
+        dataRoot: join(temp, "no-data"),
         log: () => {},
       });
       expect(result.stages[0]).toMatchObject({ status: "timeout", coverageNote: expect.any(String) });
