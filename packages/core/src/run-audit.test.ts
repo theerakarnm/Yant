@@ -17,22 +17,24 @@ const request = { jobId, tier: "basic" } as const;
 interface Hit {
   rule?: string;
   path?: string;
-  /** startLine, startColumn, endLine, endColumn */
-  at: [number, number, number, number];
+  /** startLine, startColumn, endLine, endColumn. Without it the result has no region. */
+  at?: [number, number, number, number];
   properties?: unknown;
+  identity?: unknown;
 }
 const sarif = (...hits: Hit[]) =>
   JSON.stringify({
     runs: [
       {
-        results: hits.map(({ rule = "rule-a", path = "a.ts", at, properties }) => ({
+        results: hits.map(({ rule = "rule-a", path = "a.ts", at, properties, identity }) => ({
           ruleId: rule,
           properties,
+          partialFingerprints: identity === undefined ? undefined : { "yantIdentity/v1": identity },
           locations: [
             {
               physicalLocation: {
                 artifactLocation: { uri: `source/${path}` },
-                region: { startLine: at[0], startColumn: at[1], endLine: at[2], endColumn: at[3] },
+                region: at && { startLine: at[0], startColumn: at[1], endLine: at[2], endColumn: at[3] },
               },
             },
           ],
@@ -334,6 +336,29 @@ describe("bad adapter output fails one stage only", () => {
     await auditWith(adapter(), sarif({ at: [1, 1, 1, 9], properties }));
   });
 
+  test.each([
+    ["a number", 1],
+    ["null", null],
+    ["a list", ["npm:a@1"]],
+    ["empty", ""],
+    ["too long", "x".repeat(513)],
+  ])("an identity that is %s", async (_name, identity) => {
+    await auditWith(adapter(), sarif({ at: [1, 1, 1, 9], identity }));
+  });
+
+  const withResult = (patch: Record<string, unknown>) => {
+    const physicalLocation = { artifactLocation: { uri: "source/a.ts" }, region: { startLine: 1 } };
+    return JSON.stringify({ runs: [{ results: [{ ruleId: "rule-a", locations: [{ physicalLocation }], ...patch }] }] });
+  };
+  test.each([null, "x", 1])("partial fingerprints that are %j", async (partialFingerprints) => {
+    await auditWith(adapter(), withResult({ partialFingerprints }));
+  });
+
+  test.each([null, {}, { startLine: "1" }, { startLine: -1 }, { startLine: 1.5 }])("the region %j", async (region) => {
+    const physicalLocation = { artifactLocation: { uri: "source/a.ts" }, region };
+    await auditWith(adapter(), withResult({ locations: [{ physicalLocation }] }));
+  });
+
   test.each(["", " \n"])("an exit code with the empty note %j", async (note) => {
     const command: ScannerAdapter["command"] = ({ reportPath }) => ({
       argv: ["tool-a"],
@@ -366,11 +391,25 @@ describe("dedup", () => {
     ["a name above its value", [{ at: [1, 1, 2, 30] }, { rule: "rule-b", at: [2, 1, 2, 30] }], 1],
     ["an exact duplicate", [{ at: [0, 0, 0, 0] }, { at: [0, 0, 0, 0] }], 1],
     ["the same place in two files", [{ at: [1, 1, 1, 9] }, { path: "b.ts", at: [1, 1, 1, 9] }], 2],
+    ["one rule twice without a line", [{}, {}], 1],
+    ["two rules without a line", [{}, { rule: "rule-b" }], 2],
+    ["one rule without a line in two files", [{}, { path: "b.ts" }], 2],
+    ["one rule with and without a line", [{}, { at: [1, 1, 1, 9] }], 2],
   ] as [string, Hit[], number][])("one tool: %s", async (_name, hits, count) => {
     const result = await audit({ "tool-a": sarif(...hits) }, [adapter("tool-a", {}, { cwe: "CWE-798" })]);
     expect(result.findings).toHaveLength(count);
     expect(result.evidence).toHaveLength(hits.length);
     expect(new Set(result.findings.map((finding) => finding.fingerprint)).size).toBe(count);
+  });
+
+  // The first rule is part of the fingerprint, so another order here would turn a known finding into a new one.
+  test("equally serious rules on one secret keep their order in the file", async () => {
+    const hits: Hit[] = [
+      { rule: "rule-z", at: [1, 1, 1, 40] },
+      { rule: "rule-a", at: [1, 10, 1, 40] },
+    ];
+    const { findings } = await audit({ "tool-a": sarif(...hits) }, [adapter()]);
+    expect(findings.map((finding) => finding.sources.map((source) => source.ruleId))).toEqual([["rule-z", "rule-a"]]);
   });
 
   test.each([
@@ -394,6 +433,197 @@ describe("dedup", () => {
       });
       expect(result.findings[0]?.evidenceIds).toHaveLength(2);
     }
+  });
+});
+
+describe("results without a line", () => {
+  const audit = async (...hits: Hit[]) => {
+    const { ports } = setup({ "tool-a": [report(sarif(...hits))] }, { "a.ts": "", "b.ts": "" });
+    return runAudit(request, [adapter()], ports);
+  };
+
+  test("keep a location with only a path", async () => {
+    const { findings, evidence, stages } = await audit({});
+    expect(stages[0]?.status).toBe("ok");
+    expect(findings.map((finding) => finding.location)).toEqual([{ path: "a.ts" }]);
+    expect(evidence.map((item) => item.location)).toEqual([{ path: "a.ts" }]);
+  });
+
+  test("come after the lines of their file, whatever order the tool reports in", async () => {
+    const hits: Hit[] = [
+      { path: "b.ts", at: [1, 1, 1, 9] },
+      {},
+      { at: [9, 1, 9, 9] },
+      { identity: "npm:b@1" },
+      { at: [2, 1, 2, 9] },
+      { identity: "npm:a@1" },
+      { path: "b.ts" },
+      { rule: "rule-b" },
+    ];
+    const summary = async (order: Hit[]) =>
+      (await audit(...order)).findings.map(({ location, fingerprint, sources }) => ({
+        location,
+        fingerprint,
+        sources,
+      }));
+    const expected = await summary(hits);
+    expect(expected.map(({ location }) => location)).toEqual([
+      { path: "a.ts", startLine: 2, endLine: 2 },
+      { path: "a.ts", startLine: 9, endLine: 9 },
+      ...Array(4).fill({ path: "a.ts" }),
+      { path: "b.ts", startLine: 1, endLine: 1 },
+      { path: "b.ts" },
+    ]);
+    for (let shift = 1; shift < hits.length; shift++) {
+      const rotated = [...hits.slice(shift), ...hits.slice(0, shift)];
+      expect(await summary(rotated)).toEqual(expected);
+      expect(await summary(rotated.reverse())).toEqual(expected);
+    }
+  });
+
+  test("do not change the fingerprint of a result with a line", async () => {
+    const line: Hit = { at: [1, 1, 1, 9] };
+    const [alone] = (await audit(line)).findings;
+    const mixed = (await audit({}, { identity: "npm:a@1" }, { identity: "npm:b@1", at: [1, 1, 1, 9] }, line)).findings;
+    expect(mixed).toHaveLength(4);
+    const withLine = mixed.filter(({ location }) => "startLine" in location).map((finding) => finding.fingerprint);
+    expect(withLine).toContain(alone?.fingerprint as string);
+    expect(new Set(mixed.map((finding) => finding.fingerprint)).size).toBe(4);
+  });
+
+  test("never merge across tools, even with the same CWE", async () => {
+    const { ports } = setup({ "tool-a": [report(sarif({}))], "tool-b": [report(sarif({}))] });
+    const adapters = ["tool-a", "tool-b"].map((id) => adapter(id, {}, { cwe: "CWE-798" }));
+    expect((await runAudit(request, adapters, ports)).findings).toHaveLength(2);
+  });
+});
+
+describe("results with an identity", () => {
+  const packageOf = (version: string) => ({
+    ecosystem: "npm",
+    name: "yant-fixture",
+    version,
+    cves: [],
+    developmentOnly: false,
+  });
+  const severityOf: Record<string, RuleMeta["severity"]> = { "adv-1": "low", "adv-2": "critical", "adv-3": "medium" };
+  const describeAdvisory: ScannerAdapter["describe"] = ({ ruleId, properties }) => ({
+    category: "security",
+    severity: severityOf[ruleId] ?? "high",
+    confidence: properties.unsure ? "medium" : "high",
+    titleTh: `title of ${ruleId}`,
+    impactTh: `impact of ${ruleId}`,
+    cwe: "CWE-1395",
+    package: packageOf(ruleId),
+  });
+  const audit = async (...hits: Hit[]) => {
+    const { ports } = setup({ "tool-a": [report(sarif(...hits))] }, { "a.ts": "", "b.ts": "", "a.ts:b": "" });
+    return runAudit(request, [adapter("tool-a", { describe: describeAdvisory })], ports);
+  };
+  const identity = "npm:a@1";
+
+  test("two packages of one file give two findings", async () => {
+    const { findings } = await audit({ rule: "adv-1", identity }, { rule: "adv-1", identity: "npm:b@1" });
+    expect(findings).toHaveLength(2);
+    expect(new Set(findings.map((finding) => finding.fingerprint)).size).toBe(2);
+  });
+
+  test("two advisories of one package give one finding, named by the most serious one", async () => {
+    const { findings, evidence } = await audit({ rule: "adv-1", identity }, { rule: "adv-2", identity });
+    expect(findings).toHaveLength(1);
+    expect(findings[0]).toMatchObject({
+      severity: "critical",
+      titleTh: "title of adv-2",
+      impactTh: "impact of adv-2",
+      package: packageOf("adv-2"),
+      location: { path: "a.ts" },
+      sources: [
+        { tool: "tool-a", ruleId: "adv-2" },
+        { tool: "tool-a", ruleId: "adv-1" },
+      ],
+    });
+    expect(evidence.map((item) => item.ruleId)).toEqual(["adv-2", "adv-1"]);
+    expect(findings[0]?.evidenceIds).toEqual(evidence.map((item) => item.id));
+  });
+
+  test("results of one package merge when another package sits between them", async () => {
+    const { findings, evidence } = await audit(
+      { rule: "adv-1", identity },
+      { rule: "adv-2", identity: "npm:b@1" },
+      { rule: "adv-3", identity },
+    );
+    expect(findings.map((finding) => finding.evidenceIds.length).sort()).toEqual([1, 2]);
+    expect(evidence).toHaveLength(3);
+    expect(new Set(findings.map((finding) => finding.fingerprint)).size).toBe(2);
+  });
+
+  test.each([
+    [
+      "one identity on two lines",
+      [
+        { identity, at: [1, 1, 1, 9] },
+        { identity, at: [50, 1, 50, 9] },
+      ],
+      1,
+    ],
+    ["one identity with and without a line", [{ identity, at: [1, 1, 1, 9] }, { identity }], 1],
+    [
+      "two identities on one line",
+      [
+        { identity, at: [1, 1, 1, 9] },
+        { identity: "npm:b@1", at: [1, 1, 1, 9] },
+      ],
+      2,
+    ],
+    ["an identity and none on one line", [{ identity, at: [1, 1, 1, 9] }, { at: [1, 1, 1, 9] }], 2],
+    ["an identity and none without a line", [{ identity }, {}], 2],
+    ["one identity in two files", [{ identity }, { identity, path: "b.ts" }], 2],
+    ["an identity equal to a rule ID", [{ identity: "rule-a" }, {}], 2],
+    ["parts that join to the same text", [{ identity: "b:c" }, { path: "a.ts:b", identity: "c" }], 2],
+    ["the longest identity", [{ identity: "x".repeat(512) }], 1],
+  ] as [string, Hit[], number][])("%s", async (_name, hits, count) => {
+    const { findings, stages } = await audit(...hits);
+    expect(stages[0]?.status).toBe("ok");
+    expect(findings).toHaveLength(count);
+    expect(new Set(findings.map((finding) => finding.fingerprint)).size).toBe(count);
+  });
+
+  test("one identity from two tools stays two findings, even with the same CWE and line", async () => {
+    const text = sarif({ identity, at: [1, 1, 1, 9] });
+    const { ports } = setup({ "tool-a": [report(text)], "tool-b": [report(text)] });
+    const adapters = ["tool-a", "tool-b"].map((id) => adapter(id, { describe: describeAdvisory }));
+    expect((await runAudit(request, adapters, ports)).findings).toHaveLength(2);
+  });
+
+  test("the order inside a finding is severity, confidence, rule ID and not the line", async () => {
+    const { evidence } = await audit(
+      { rule: "adv-1", identity },
+      { rule: "rule-z", identity, at: [1, 1, 1, 9] },
+      { rule: "rule-c", identity, at: [2, 1, 2, 9], properties: { unsure: true } },
+      { rule: "rule-y", identity, at: [3, 1, 3, 9] },
+      { rule: "adv-2", identity, at: [4, 1, 4, 9] },
+    );
+    expect(evidence.map((item) => item.ruleId)).toEqual(["adv-2", "rule-y", "rule-z", "rule-c", "adv-1"]);
+  });
+
+  // Computed outside this code, like the values in the fingerprint tests.
+  test("the fingerprint covers tool, path and identity only", async () => {
+    const expected = ["f4a7ea46e40a1e202dd881c32b10a49aa39813690f35a6751aa528e54e8f32b9"];
+    const fingerprints = async (...hits: Hit[]) =>
+      (await audit(...hits)).findings.map(({ fingerprint }) => fingerprint);
+    expect(await fingerprints({ rule: "adv-1", identity })).toEqual(expected);
+    expect(await fingerprints({ rule: "adv-2", identity }, { rule: "adv-1", identity })).toEqual(expected);
+    expect(await fingerprints({ rule: "adv-3", identity, at: [7, 1, 7, 9] })).toEqual(expected);
+  });
+
+  test("a tool's own partial fingerprints are not an identity", async () => {
+    const own = { ruleId: "rule-a", partialFingerprints: { commitSha: "", "yantIdentity/v2": 1 } };
+    const at = (startLine: number) => ({
+      ...own,
+      locations: [{ physicalLocation: { artifactLocation: { uri: "source/a.ts" }, region: { startLine } } }],
+    });
+    const { ports } = setup({ "tool-a": [report(JSON.stringify({ runs: [{ results: [at(1), at(2)] }] }))] });
+    expect((await runAudit(request, [adapter()], ports)).findings).toHaveLength(2);
   });
 });
 

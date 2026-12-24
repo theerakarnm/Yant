@@ -88,7 +88,13 @@ export interface ScannerAdapter {
   ecosystems: readonly Ecosystem[];
   appliesTo(target: ScanTarget): boolean;
   command(context: ScanContext): CommandSpec;
-  /** Returns SARIF. Every file path must start with `sourceDir`, as a tool prints it when it scans that folder. */
+  /**
+   * Returns SARIF. Every file path must start with `sourceDir`, as a tool prints it when it scans that folder.
+   *
+   * A result about a whole file has no `region`. A result about a named thing, such as a package, can say which one in
+   * `partialFingerprints["yantIdentity/v1"]` (1 to 512 characters). Results of one file with the same identity become
+   * one finding, results with different identities never do, and lines play no part in either.
+   */
   toSarif(output: CommandOutput, context: ScanContext): unknown;
   describe(result: ScanResult): RuleMeta;
   /** What a run with a readable report still did not check, when the tool reveals it. */

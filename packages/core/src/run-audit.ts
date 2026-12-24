@@ -4,6 +4,7 @@ import {
   type Category,
   type Evidence,
   type Finding,
+  type Location,
   SCHEMA_VERSION,
   type StageRun,
   type Tier,
@@ -173,9 +174,10 @@ async function buildFindings(
   for (const group of groups) {
     const evidenceIds: string[] = [];
     const sources = new Map<string, Finding["sources"][number]>();
-    for (const { tool, ruleId, path, startLine, endLine } of group) {
+    for (const finding of group) {
+      const { tool, ruleId } = finding;
       const id = ports.newId();
-      evidence.push({ id, tool, ruleId, location: { path, startLine, endLine } });
+      evidence.push({ id, tool, ruleId, location: locationOf(finding) });
       evidenceIds.push(id);
       sources.set(JSON.stringify([tool, ruleId]), { tool, ruleId });
     }
@@ -186,7 +188,7 @@ async function buildFindings(
       fingerprint: await fingerprint(main),
       ...main.meta,
       sources: [...sources.values()],
-      location: { path: main.path, startLine: main.startLine, endLine: main.endLine },
+      location: locationOf(main),
       status: "open",
       triagedBy: "tool",
       // No codeEvidence: the lines around a secret can hold another one that no tool recognised.
@@ -194,4 +196,8 @@ async function buildFindings(
     });
   }
   return { findings, evidence };
+}
+
+function locationOf({ path, region }: RawFinding): Location {
+  return region === undefined ? { path } : { path, startLine: region.startLine, endLine: region.endLine };
 }
