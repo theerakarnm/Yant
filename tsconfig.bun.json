@@ -1,0 +1,19 @@
+// Code that may use Bun and Node: the sandbox, the apps, the scripts and every test.
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2023"],
+    "types": ["bun"]
+  },
+  "include": [
+    "packages/sandbox/src",
+    "apps/cli/src",
+    "apps/cli/test",
+    "apps/runner/src",
+    "apps/runner/test",
+    "images/**/*.mts",
+    "packages/**/*.test.ts",
+    "scripts/*.mts"
+  ],
+  "exclude": ["**/node_modules", "**/dist"]
+}

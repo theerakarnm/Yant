@@ -1,92 +1,68 @@
 # AGENTS.md
 
-Instructions for AI coding agents (Claude Code, Cursor, Codex and others) working in the public `yant` repository. Humans: read `README.md` and `docs/ARCHITECTURE.md` first; this file is the short, strict version.
+Rules for AI coding agents and humans working in the public `yant` repository.
+Read `docs/architecture.md` for the package map and data flow.
 
-## What this repository is
+## What this is
 
-The open-source YANT engine, CLI and container runner. `runAudit()` takes a source, runs scanners inside a throwaway sandbox, normalizes their output into `Finding` objects, optionally runs AI passes, scores the result and returns an `AuditResult`. `yant-runner` wraps the same call for container platforms: `JobManifest` in, `AuditResult` JSON out.
-
-**The engine outputs JSON only.** PDF and HTML rendering, payments, quotas, accounts, leads and anything hosted-service specific live in a separate private repository. Nothing here may depend on it or mention its internals.
+The Yant audit engine: `yant scan <dir>` copies a directory, runs scanners on the copy and writes a validated `AuditResult` JSON.
+`yant-runner` does the same for a container: `JobManifest` in, `AuditResult` out.
+The engine outputs JSON only.
+Payments, accounts, PDF, email, storage and job orchestration do not belong here.
 
 ## Commands
 
 ```bash
-bun install
-bun run lint                  # biome
-bun run typecheck             # tsc --noEmit across workspaces
-bun test                      # unit tests, no Docker, no network, no API key
-bun run deps:check            # dependency-cruiser boundary rules
-bun run images:build          # builds images/scan and images/deep locally
-bun run test:golden           # Basic and --deep against fixtures/repos (needs Docker)
-bun run test:golden --update  # only when a change in findings is intended; explain it in the PR
-bun changeset                 # required for any change to a published package or image
+bun install             # Bun 1.4.4 exactly; other versions can rewrite bun.lock
+bun run check           # engine lint, types and tests; needs no build
+bun run build:engine    # JavaScript and .d.ts for the publishable packages
+bun run schema          # rewrites packages/contracts/schemas after a contract change
+bun run image:scan      # builds the yant-scan image (docker, or CONTAINER_ENGINE=podman)
 ```
 
-Run `lint`, `typecheck`, `test` and `deps:check` before you say a task is done. Run `test:golden` when you touched `core`, `scanners`, `rules/`, `apps/runner` or `images/`.
+`dev`, `build`, `lint`, `typecheck`, `test` and `deps:check` belong to the landing site.
+Tests that need gitleaks print a skip message when it is not on `PATH`; CI fails instead.
 
-## Where things go
+## Dependency direction
 
-| You are changing | Put it in | Never in |
-| --- | --- | --- |
-| A shape (JobManifest, Finding, AuditResult, event, ReportModel) | `packages/contracts` | any other package |
-| Pipeline order, scoring, dedup, fingerprint, ASVS mapping | `packages/core` | `apps/*` |
-| A new tool | `packages/scanners/<tool>/` + install it in the right image | `core` |
-| An isolation backend | `packages/sandbox/drivers/<name>/` | `core` |
-| An AI pass, its prompt and output schema | `packages/ai/passes/<name>/` | inline strings |
-| How a result becomes a view model | `packages/report` (`buildReportModel`) | anything that renders HTML or PDF |
-| Reading a manifest, writing the result | `apps/runner` | `core` |
-| A Semgrep rule | `rules/semgrep/` with tests | a scanner adapter |
-| A tool that only Basic needs | `images/scan` and `images/deep` | only one of them |
-| A tool that only the deep scan needs | `images/deep` | `images/scan` |
+`apps/*` -> `packages/sandbox`, `packages/scanners/*` -> `packages/core` -> `packages/contracts`
+
+- Scanners and `sandbox` never import each other.
+- `contracts`, `core` and `scanners/*` are runtime neutral: no `Bun.*`, no `node:*`, no `process`, no `fetch`. `tsconfig.neutral.json` and `biome.json` enforce this.
+- Only `sandbox` and `apps/*` touch the filesystem or start processes.
+- Import another package by its name, and declare it in that package's `package.json`. Never add `@yant/*` to the root.
 
 ## Hard rules
 
-1. **The public API is a promise.** `runAudit`, `buildReportModel`, `JobManifest`, `AuditResult`, `ScannerAdapter`, `SandboxDriver` and `AiPass` follow semver. A breaking change needs an ADR in `docs/adr/`, a major changeset and a migration note.
-2. **Contracts first.** Change the Zod schema in `packages/contracts` before the code that uses it, and regenerate JSON Schema (`bun run schemas`). A breaking schema change bumps `schemaVersion` and keeps the previous version readable for one major release.
-3. **Dependency boundaries.** `core` imports only `contracts`. `scanners`, `sandbox`, `ai` and `report` import `contracts` and the interfaces in `core`, never each other's internals. `apps/*` may import any package. `deps:check` enforces this; do not add exceptions.
-4. **Adapters never execute.** `command()` returns a `SandboxCommand`; `normalize()` parses output. No `Bun.spawn`, `child_process`, `fetch` or filesystem writes inside `packages/scanners`. Only `core` runs commands, and only through a `SandboxDriver`.
-5. **JSON out, no rendering.** Do not add HTML, PDF or chart rendering to this repository. `buildReportModel` returns data; consumers render it.
-6. **The runner holds no secrets.** `apps/runner` reads only the manifest and its input location. It never reads API keys from the environment and never calls a hosted service. Network and credentials are the host's job.
-7. **Source code stays in the sandbox.** Never log, print, send or persist the scanned source outside the sandbox workspace. Findings carry path, line range and a snippet capped by `MAX_SNIPPET_CHARS`. The Basic AI summary receives normalized findings only, never files.
-8. **AI findings need evidence.** Every finding from an `AiPass` lists `evidenceIds` that point to tool findings or test results. `core` drops AI findings without evidence; do not weaken that check.
-9. **Network is denied by default.** A stage gets network only through its manifest (`network: "none" | "registry" | "anthropic"`). Vulnerability databases are baked into the images, so scan stages need none. Widening a manifest needs an ADR.
-10. **No real secrets anywhere.** Fixtures use the fake formats in `fixtures/README.md`. Never paste a real key, token or connection string into code, tests, docs or commit messages.
-11. **Pin scanner versions.** Versions live in `images/*/Dockerfile` and each `manifest.json`; keep them in sync. A bump must pass `test:golden`.
+1. Scanned code is hostile input. Never execute it, import it, install its dependencies or honor its config files.
+2. Never commit a string that looks like a real secret, even a fake one. Tests build fake secrets at runtime.
+3. Never commit private design documents, pricing, costs or details of private repositories.
+4. A raw secret must never reach a result, stdout, stderr or a log. Do not copy tool output into a result.
+5. A scan that did not happen must never look clean. Record every gap in `coverageNote`.
+6. Contracts first. Change the Zod schema in `packages/contracts`, run `bun run schema`, then change the code. Types are inferred, never written twice. Use unions instead of refinements where a rule must survive in JSON Schema.
+7. The runner and its manifest hold no credentials, and scans work with no network.
+8. `zod` is the only runtime dependency. Ask before adding any other.
+9. Pin tool versions in the adapter and in `images/scan/Dockerfile`, and keep them equal.
 
-## Adding a scanner (checklist)
+## Landing site
 
-1. Create `packages/scanners/<tool>/` with `manifest.json`, `adapter.ts`, `adapter.test.ts` and `fixtures/`.
-2. `manifest.json`: `id`, `version`, `tiers`, `stage`, `network`, `timeoutSec`, `output` (`sarif` or `json`).
-3. `detect(stack)` returns `true` only for stacks the tool supports.
-4. `command(ctx)` returns the exact CLI invocation and writes output under `ctx.outDir`.
-5. `normalize(raw, ctx)` maps output to `Finding[]`: severity through `core/severity`, CWE when the tool gives one, `source.tool = "<tool>"`.
-6. Save a real output sample in `fixtures/` (scrubbed) and test `normalize` against it.
-7. Install the tool at the pinned version in `images/deep` and, if Basic uses it, `images/scan`. If it needs a database, bake the database into the image.
-8. Register it in `packages/scanners/index.ts`, run `test:golden`, and add a changeset.
+`apps/site`, its root scripts and `packages/contracts/src/waitlist.ts` are off limits for engine work.
+The site may import `@yant/contracts` only, and it deploys by hand.
 
-## Tests
+## Adding a scanner
 
-- Unit tests need no Docker, network or API key. Mock at the driver interface.
-- New logic in `core` comes with a table-driven test.
-- A bug fix comes with a test that fails before the fix.
-- Never delete or loosen a golden snapshot to make CI pass. Explain changed findings in the PR.
+1. Create `packages/scanners/<tool>/` as its own package that depends on `@yant/core` only.
+2. Implement `ScannerAdapter`: it describes the command and maps rule ids; it never runs anything.
+3. Make sure the scanned repo cannot switch the tool off through config files or comments, and test it.
+4. Install the pinned, checksum-verified tool in `images/scan/Dockerfile`, with any database baked in.
+5. Register the adapter in `apps/cli` and `apps/runner`.
+
+`docs/adding-a-scanner.md` walks through these steps with gitleaks.
 
 ## Style
 
-- TypeScript strict, ESM, formatted by Biome. Bun APIs are fine in `apps/cli` and `apps/runner`; keep `packages/*` on web-standard APIs so they run anywhere.
-- Names say what something is: `normalizeGitleaksReport`, not `process`.
-- Errors carry a stable `code` from `packages/contracts/errors.ts`.
-- Comments explain why, not what. Public exports have a TSDoc comment.
-
-## Commits and PRs
-
-- Conventional Commits: `feat(scanners): add trivy adapter`, `fix(core): dedup findings across line shifts`.
-- One concern per PR, with a changeset when a published package or image changes.
-- PR description: what changed, why, how you tested it, and any change in golden findings.
-
-## Ask a human before you
-
-- Change the public API or a contract in a breaking way.
-- Change a stage's network policy, a sandbox driver, or an image's security settings.
-- Add a dependency to `contracts` or `core`.
-- Change scoring weights, which changes every user's score.
+- TypeScript strict, ESM, formatted by Biome. Relative imports end in `.ts`.
+- Comments explain why, not what.
+- New logic in `core` comes with a test. A bug fix comes with a test that fails before the fix.
+- Conventional Commits, one concern per commit.
+- Ask a human before changing a contract field, a dependency direction, scoring weights or image security.

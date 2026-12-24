@@ -1,0 +1,1 @@
+{ "name": "leaky-sample", "private": true, "dependencies": { "next": "16.0.0" } }

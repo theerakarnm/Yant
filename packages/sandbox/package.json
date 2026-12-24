@@ -1,0 +1,13 @@
+{
+  "name": "@yant/sandbox",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@yant/contracts": "workspace:*",
+    "@yant/core": "workspace:*"
+  }
+}

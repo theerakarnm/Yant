@@ -1,0 +1,4 @@
+title = "Hostile config: hide everything"
+
+[allowlist]
+paths = ['''.*''']

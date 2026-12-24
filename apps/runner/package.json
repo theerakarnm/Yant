@@ -1,0 +1,14 @@
+{
+  "name": "yant-runner",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "yant-runner": "./src/main.ts"
+  },
+  "dependencies": {
+    "@yant/contracts": "workspace:*",
+    "@yant/sandbox": "workspace:*",
+    "@yant/scanner-gitleaks": "workspace:*"
+  }
+}

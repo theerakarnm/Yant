@@ -1,0 +1,64 @@
+import { z } from "zod";
+import { SCHEMA_VERSION, tierSchema } from "./common.ts";
+import { evidenceSchema, findingSchema } from "./finding.ts";
+
+export const stackProfileSchema = z.strictObject({
+  languages: z.array(z.string()),
+  frameworks: z.array(z.string()),
+  databases: z.array(z.string()),
+  authProviders: z.array(z.string()),
+  deployTargets: z.array(z.string()),
+  hasDocker: z.boolean(),
+});
+export type StackProfile = z.infer<typeof stackProfileSchema>;
+
+const stageFields = {
+  /** Pipeline step and tool, for example "B2.gitleaks". */
+  stage: z.string().min(1),
+  toolVersion: z.string().min(1),
+  durationMs: z.number().nonnegative(),
+  costUsd: z.number().nonnegative(),
+};
+
+/** `coverageNote` says what was not checked. It is required unless the stage is ok, and allowed when it is. */
+export const stageRunSchema = z.discriminatedUnion("status", [
+  z.strictObject({ ...stageFields, status: z.literal("ok"), coverageNote: z.string().min(1).optional() }),
+  z.strictObject({
+    ...stageFields,
+    status: z.enum(["failed", "skipped", "timeout"]),
+    coverageNote: z.string().min(1),
+  }),
+]);
+export type StageRun = z.infer<typeof stageRunSchema>;
+
+const categoryScoreSchema = z.number().min(0).max(100).nullable();
+
+export const scorecardSchema = z.strictObject({
+  /** null means no scanner covered the category, which is not the same as a perfect score. */
+  categories: z.strictObject({
+    security: categoryScoreSchema,
+    performance: categoryScoreSchema,
+    quality: categoryScoreSchema,
+    readiness: categoryScoreSchema,
+  }),
+  /** null means the scan was incomplete and found nothing serious, so no verdict is possible. */
+  light: z.enum(["red", "amber", "green"]).nullable(),
+  complete: z.boolean(),
+});
+export type Scorecard = z.infer<typeof scorecardSchema>;
+
+export const auditResultV1Schema = z.strictObject({
+  schemaVersion: z.literal(SCHEMA_VERSION),
+  jobId: z.uuid(),
+  tier: tierSchema,
+  engineVersion: z.string().min(1),
+  contentHash: z.string().regex(/^[0-9a-f]{64}$/),
+  stack: stackProfileSchema,
+  stages: z.array(stageRunSchema),
+  evidence: z.array(evidenceSchema),
+  findings: z.array(findingSchema),
+  score: scorecardSchema,
+  startedAt: z.iso.datetime(),
+  finishedAt: z.iso.datetime(),
+});
+export type AuditResultV1 = z.infer<typeof auditResultV1Schema>;

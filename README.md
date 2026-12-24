@@ -2,138 +2,93 @@
 
 **Open-source audit engine for vibe-coded web apps.**
 
-YANT scans a web app built with AI coding tools and finds what will hurt in production: leaked secrets, missing access control, slow queries, vulnerable dependencies and fragile code. Every finding is backed by evidence from a standard scanner or a reproducible test. AI explains and connects findings; it never invents them.
+YANT scans a web app built with AI coding tools and finds what will hurt in production.
+Every finding is backed by evidence from a standard scanner.
 
-This repository is the engine, the CLI and the container runner. It outputs structured JSON; turning that into a PDF or a web page is up to whoever consumes it. The hosted service at [your-domain] runs on this engine.
+> Status: pre-alpha.
+> One scanner works end to end today: gitleaks, for leaked secrets.
+> Nothing is published to npm or a container registry yet, and every API may change.
 
-> Status: pre-alpha. The public API is settling; expect breaking changes before `v0.1`.
+This repository holds the engine, the CLI, the container runner and the landing site.
+The engine outputs JSON only; turning that into a report is up to whoever consumes it.
 
-## What you can run
+## Try it
 
-| Command | What runs | Executes your code? | Output |
-| --- | --- | --- | --- |
-| `yant scan` | Static scanners: gitleaks, OSV-Scanner, Semgrep, config checks | No | `result.json`, `summary.md` |
-| `yant scan --deep` | Everything above, plus deep scanners (TruffleHog, Trivy, Supabase advisors, knip, jscpd) and build/test in a sandbox | Yes, inside a throwaway container | `result.json`, `summary.md` |
-| `yant scan --summary` | Adds a one-call AI summary of the findings | No | adds `summary` to `result.json` |
-
-`result.json` is an `AuditResult` (schema in `packages/contracts`, also published as JSON Schema). `summary.md` is a short Markdown summary you can paste into a PR or an issue.
-
-First supported stack: **JavaScript/TypeScript on Next.js or Vite, with Supabase or Postgres** (Prisma, Drizzle). Firebase rules are checked statically. Other stacks are welcome as scanner plugins.
-
-## Quick start
-
-```bash
-# requires Docker
-bunx @yant/cli scan ./my-app
-bunx @yant/cli scan ./my-app --deep
-ANTHROPIC_API_KEY=sk-... bunx @yant/cli scan ./my-app --summary
-```
-
-Results go to `./yant-report/`. Nothing leaves your machine unless you use `--summary`, and that sends only normalized findings, never your source.
-
-## Run it on your own infrastructure
-
-`yant-runner` is the container entrypoint the hosted service uses. It works on any platform that runs containers:
-
-1. Start a container from `ghcr.io/<org>/yant-scan` (Basic) or `ghcr.io/<org>/yant-deep` (deep scan).
-2. Give it a `JobManifest` (job id, tier, stage, where to read the source, where to write the result).
-3. It runs `runAudit()` and writes an `AuditResult` JSON to the output location.
-
-The runner holds no credentials. Network access, storage access and any API keys are the host's job, so you decide what the container may reach.
-
-## Use the engine as a library
-
-```ts
-import { runAudit, buildReportModel } from "@yant/core"
-import { dockerSandbox } from "@yant/sandbox"
-import { defaultScanners } from "@yant/scanners"
-
-const result = await runAudit(
-  { jobId: crypto.randomUUID(), tier: "basic", source: { type: "dir", path: "./my-app" } },
-  { sandbox: dockerSandbox(), scanners: defaultScanners, onEvent: (e) => console.log(e.stage, e.status) },
-)
-
-const model = buildReportModel(result, "basic") // a view model, ready for your own renderer
-```
-
-### Extension points
-
-| Interface | Package | Implement it to |
-| --- | --- | --- |
-| `ScannerAdapter` | `@yant/scanners` | add a security, performance or quality tool |
-| `SandboxDriver` | `@yant/sandbox` | run jobs on another isolation backend |
-| `AiPass` | `@yant/ai` | add an AI analysis pass (output must cite evidence) |
-
-`runAudit`, `buildReportModel`, `JobManifest`, `AuditResult` and these three interfaces are the public API. They follow semver.
-
-## How it works
-
-```
-JobManifest or CLI flags ─▶ runAudit
-                              ├─ intake       stack detection
-                              ├─ scan         scanners in a sandbox, output → SARIF
-                              ├─ normalize    SARIF → Finding, fingerprint, dedup
-                              ├─ deep         deep scanners, build/test (--deep)
-                              ├─ AI passes    optional, every finding must cite evidence
-                              └─ score        category scores, Red / Amber / Green
-                           ─▶ AuditResult (JSON)
-```
-
-- **Scanners are plugins.** An adapter returns the command to run and parses the output; it never executes anything itself.
-- **Your code stays in the sandbox.** One container per job, network closed except what a stage declares, removed when the job ends.
-- **JSON out, nothing else.** The engine never renders PDFs or HTML, so consumers can present results however they like.
-- **Contracts first.** Every shape is a versioned Zod schema in `packages/contracts`, exported as JSON Schema so adapters and consumers can use any language.
-
-See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) and [`docs/adr/`](docs/adr).
-
-## Repository layout
-
-```
-apps/
-  cli/          yant scan
-  runner/       yant-runner: container entrypoint, JobManifest in, AuditResult out
-packages/
-  contracts/    Zod schemas: JobManifest, Finding, AuditResult, ReportModel, events
-  core/         runAudit, pipeline, dedup, fingerprint, scoring, ASVS mapping
-  scanners/     one folder per tool (manifest, adapter, fixtures, tests)
-  sandbox/      SandboxDriver interface + docker and local drivers
-  ai/           AiPass interface, runner, Basic summary pass
-  report/       buildReportModel (view model only, no rendering)
-rules/semgrep/  YANT's own Semgrep rules, each with tests
-images/
-  scan/         Dockerfile for yant-scan (static tools, vulnerability DBs baked in)
-  deep/         Dockerfile for yant-deep (adds build tools, Chromium, Postgres)
-fixtures/repos/ intentionally vulnerable sample apps with known answers
-docs/           architecture, ADRs, contributor guides
-```
-
-## Contributing
-
-The most useful contributions, in order:
-
-1. **A scanner adapter.** See [`docs/adding-a-scanner.md`](docs/adding-a-scanner.md). Adapters are testable without Docker.
-2. **A Semgrep rule** in `rules/semgrep/`, with a passing and a failing case.
-3. **A fixture repo** in `fixtures/repos/` that reproduces a real-world mistake, with its expected findings.
-4. **Stack support** (a new framework or database) through detection plus adapters.
-
-Before opening a PR:
+You need [Bun](https://bun.sh) 1.4.4 and [gitleaks](https://github.com/gitleaks/gitleaks/releases/tag/v8.30.1) 8.30.1 on your `PATH`.
 
 ```bash
 bun install
-bun run lint && bun run typecheck && bun test && bun run deps:check
-bun run test:golden      # Basic and --deep against fixtures/repos, diffs result.json snapshots (needs Docker)
+apps/cli/src/main.ts scan ../my-app                    # JSON on stdout, progress on stderr
+apps/cli/src/main.ts scan ../my-app --out result.json
 ```
 
-- Use [Conventional Commits](https://www.conventionalcommits.org/) and add a changeset (`bun changeset`) for anything that changes a published package or image.
-- A change to the public API or a contract needs an ADR.
-- Contributions require signing the [CLA](CLA.md) [only if you choose AGPL].
-- Using an AI coding agent? It must follow [`AGENTS.md`](AGENTS.md).
+Start the file directly, as shown.
+Its first line turns off Bun's config and `.env` loading, which matters when you run it inside a repo you do not trust.
 
-## Security
+The exit code is 0 when there is a valid result, also when it has findings or a scanner failed.
+It is 2 for bad input or an engine error.
 
-- Never put real secrets in fixtures. Use the fake key formats in `fixtures/README.md`.
-- Report vulnerabilities in YANT privately to `security@[your-domain]`. See [`SECURITY.md`](SECURITY.md).
+Your code is copied to a temp folder, scanned there and deleted.
+It is never executed, and nothing leaves your machine.
+
+## Read the result
+
+The result is an `AuditResult`; its JSON Schema is in [`packages/contracts/schemas`](packages/contracts/schemas).
+
+- `findings`: what was found, where, how serious, with Thai text for business owners. The secret itself is never included.
+- `stages`: which scanner ran and what it could not check (`coverageNote`).
+- `score.categories`: 0 to 100, or `null` when nothing checked that category.
+- `score.light`: `red`, `amber`, `green`, or `null` when the scan was not complete enough to say.
+
+The scoring weights are not calibrated yet.
+
+## Run it in a container
+
+```bash
+bun run image:scan      # docker by default; CONTAINER_ENGINE=podman also works
+docker run --rm --network none -v "$PWD/store:/store" yant-scan /store/manifest.json --store /store
+```
+
+`store/manifest.json` names the input directory and the output file, both relative to the store:
+
+```json
+{
+  "schemaVersion": 1,
+  "jobId": "3f0c9c1e-6d1f-4c53-9a39-0f6d6f1f2a10",
+  "tier": "basic",
+  "stage": "scan",
+  "inputKey": "my-app",
+  "outputKey": "result.json",
+  "budget": { "maxMinutes": 5 }
+}
+```
+
+The image runs as user 1000, which must be able to write to the store.
+It holds no credentials and needs no network.
+
+## Planned
+
+Not built yet: more scanners (dependencies, code rules, config), zip and GitHub input, a Full tier that builds and tests the app, AI passes that explain findings, and published packages.
+See [`docs/architecture.md`](docs/architecture.md) for the design and the full list.
+
+## Contributing
+
+The most useful contribution is a scanner adapter: [`docs/adding-a-scanner.md`](docs/adding-a-scanner.md) shows how.
+
+```bash
+bun run check           # lint, types and tests for the engine
+```
+
+- Follow [`AGENTS.md`](AGENTS.md); it applies to humans and AI agents.
+- Use [Conventional Commits](https://www.conventionalcommits.org/).
+- Never commit a real secret, or a fake one that looks real.
+
+## Landing site
+
+`apps/site` is the public website.
+Run it with `bun run dev`; it has its own `build`, `lint`, `typecheck` and `test` scripts.
 
 ## License
 
-[Apache-2.0 or AGPL-3.0: to be decided]
+The license for the first release is not decided yet.
+Until then, [`LICENSE`](LICENSE) is what applies.
