@@ -19,6 +19,30 @@ export const evidenceSchema = z.strictObject({
 });
 export type Evidence = z.infer<typeof evidenceSchema>;
 
+/**
+ * Text that ends up in reports and terminals, where a control character could forge or hide output.
+ * The range is spelled out because JSON Schema patterns carry no flags, and \p{Cc} needs one.
+ */
+const printableText = (maxLength: number) =>
+  z
+    .string()
+    .min(1)
+    .max(maxLength)
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: rejecting them is the purpose of this pattern
+    .regex(/^[^\u0000-\u001f\u007f-\u009f]*$/);
+
+const packageSchema = z.strictObject({
+  /** Not an enum: a new ecosystem would break every reader of an older schema. */
+  ecosystem: printableText(32),
+  name: printableText(214),
+  version: printableText(256),
+  /** Absent when no version fixes every known problem. */
+  fixedVersion: printableText(256).optional(),
+  cves: z.array(z.string()),
+  /** True only when the lockfile says so. False means production or unknown. */
+  developmentOnly: z.boolean(),
+});
+
 const codeEvidenceSchema = z.strictObject({
   path: relativePathSchema,
   startLine: z.int().min(1),
@@ -36,6 +60,8 @@ const findingFields = {
   confidence: confidenceSchema,
   sources: z.array(z.strictObject({ tool: z.string().min(1), ruleId: z.string().min(1) })).min(1),
   location: locationSchema,
+  /** The dependency a finding is about. */
+  package: packageSchema.optional(),
   cwe: z
     .string()
     .regex(/^CWE-\d+$/)
