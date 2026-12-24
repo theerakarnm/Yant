@@ -32,7 +32,7 @@ test.each([
   ["a gap", "INF scanned ~60 bytes (60 bytes) in 1ms", "gitleaks skipped files with 40 of 100 bytes."],
   ["no count", "", "gitleaks did not say how much it scanned."],
 ])("coverage: %s", (_name, stderr, note) => {
-  const coverage = gitleaks.coverage?.(output(stderr), { stack, totalBytes: 100 }, context);
+  const coverage = gitleaks.coverage?.(output(stderr), { stack, dependencyFiles: [], totalBytes: 100 }, context);
   // A file gitleaks skips by its own rules never fails the stage.
   expect(coverage).toEqual(note === undefined ? undefined : { status: "ok", note });
 });
