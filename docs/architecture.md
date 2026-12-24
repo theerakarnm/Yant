@@ -1,7 +1,7 @@
 # Engine architecture
 
 This page describes what exists today.
-The last section lists what is deliberately not built yet.
+[`design/engine.md`](design/engine.md) is the target design, and [`design/roadmap.md`](design/roadmap.md) gives the build order.
 
 ## Package map
 
@@ -84,11 +84,5 @@ The weights in `packages/core/src/scoring.ts` are a first guess and not calibrat
 
 ## Not built yet
 
-These are decisions, not gaps to fill with placeholders:
-
-- scanners other than gitleaks, and Yant's own Semgrep rules
-- zip and GitHub input, and git history scanning
-- the Full tier: build, tests and AI passes
-- `buildReportModel`, PDF and any other rendering
-- Cloudflare code and result caching
-- npm publishing and release automation
+[`design/engine.md`](design/engine.md) marks every stage, tool and component as `Built`, `Planned` or `Open`.
+What is missing is a decision, not a gap to fill with placeholders.
