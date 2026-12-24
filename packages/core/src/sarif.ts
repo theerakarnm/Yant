@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { type RuleMeta, ruleMetaSchema, type ScannerAdapter } from "./scanner.ts";
+import { type RuleMeta, ruleMetaSchema, type ScannerAdapter, type ScanResult } from "./scanner.ts";
 
 /** Room for the longest package the contract accepts, as "ecosystem:name@version". */
 const MAX_IDENTITY_CHARS = 512;
@@ -62,6 +62,9 @@ export interface RawFinding {
   identity: string | undefined;
 }
 
+/** Thrown when `describe` itself throws. That is a fault in the adapter, so another run of the tool cannot help. */
+export class DescribeError extends Error {}
+
 // The last 0 replaces NaN, the difference of two open ends.
 export const comparePositions = (a: Position, b: Position) => a.line - b.line || a.column - b.column || 0;
 
@@ -85,13 +88,21 @@ export function normalizeSarif(
       return {
         tool: adapter.id,
         ruleId,
-        meta: ruleMetaSchema.parse(adapter.describe({ ruleId, path, properties })),
+        meta: ruleMetaSchema.parse(describeResult(adapter, { ruleId, path, properties })),
         path,
         region: region && toRegion(region),
         identity: partialFingerprints?.["yantIdentity/v1"],
       };
     });
   return findings.sort(compareFindings);
+}
+
+function describeResult(adapter: ScannerAdapter, result: ScanResult): RuleMeta {
+  try {
+    return adapter.describe(result);
+  } catch {
+    throw new DescribeError();
+  }
 }
 
 function toRegion(region: z.infer<typeof regionSchema>): Region {

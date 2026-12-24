@@ -13,7 +13,7 @@ import { groupFindings } from "./dedup.ts";
 import { findUncheckedEcosystems, listDependencyFiles, readNpmManifests } from "./dependency-files.ts";
 import { createFingerprinter } from "./fingerprint.ts";
 import type { AuditPorts, CommandOutcome, ScannerData } from "./ports.ts";
-import { compareFindings, normalizeSarif, type RawFinding } from "./sarif.ts";
+import { compareFindings, DescribeError, normalizeSarif, type RawFinding } from "./sarif.ts";
 import type { CommandOutput, CommandSpec, Ecosystem, ScanContext, ScannerAdapter, ScanTarget } from "./scanner.ts";
 import { scoreFindings } from "./scoring.ts";
 import { detectStack } from "./stack.ts";
@@ -53,6 +53,13 @@ interface Attempt {
   canRetry: boolean;
 }
 
+interface StageResult {
+  /** False for a scanner that has nothing to look at in this repo. */
+  applies: boolean;
+  stage: StageRun;
+  findings: RawFinding[];
+}
+
 const failed = (note: string, canRetry: boolean): Attempt => ({ status: "failed", findings: [], note, canRetry });
 const timedOut = (note: string): Attempt => ({ status: "timeout", findings: [], note, canRetry: false });
 
@@ -74,13 +81,7 @@ export async function runAudit(
     deadline: startedAt + (request.maxMinutes ?? Number.POSITIVE_INFINITY) * 60_000,
   };
 
-  const runs = await Promise.all(
-    adapters.map(async (adapter) => {
-      if (adapter.appliesTo(audit.target)) return { adapter, applies: true, ...(await runStage(adapter, audit)) };
-      const stage = stageRun(adapter, "skipped", 0, "The scanner does not apply to this stack.");
-      return { adapter, applies: false, stage, findings: [] };
-    }),
-  );
+  const runs = await Promise.all(adapters.map(async (adapter) => ({ adapter, ...(await runStage(adapter, audit)) })));
   const applicable = runs.filter((run) => run.applies);
   // Skipped like a scanner that does not apply, but this one means the repo has something nobody looked at.
   const complete = unchecked.length === 0 && applicable.every((run) => run.stage.status === "ok");
@@ -110,34 +111,36 @@ export async function runAudit(
   } satisfies AuditResultV1);
 }
 
-async function runStage(adapter: ScannerAdapter, audit: Audit): Promise<{ stage: StageRun; findings: RawFinding[] }> {
-  const { ports } = audit;
+async function runStage(adapter: ScannerAdapter, audit: Audit): Promise<StageResult> {
+  const { ports, target } = audit;
   const startedAt = ports.now();
-  ports.log(`${adapter.stage}: started`);
-  const data = await findData(adapter, ports);
-  let attempt =
-    adapter.dataId !== undefined && data === undefined
-      ? failed("The data this scanner needs is not installed.", false)
-      : await runAttempt(adapter, audit, 1, data?.dir);
-  if (attempt.canRetry) {
-    ports.log(`${adapter.stage}: failed, trying once more`);
-    attempt = await runAttempt(adapter, audit, 2, data?.dir);
+  let data: ScannerData | undefined;
+  let attempt: Attempt;
+  try {
+    if (!adapter.appliesTo(target)) {
+      const stage = stageRun(adapter, "skipped", 0, "The scanner does not apply to this stack.");
+      return { applies: false, stage, findings: [] };
+    }
+    ports.log(`${adapter.stage}: started`);
+    if (adapter.dataId !== undefined) data = await ports.scannerData(adapter.dataId);
+    attempt =
+      adapter.dataId !== undefined && data === undefined
+        ? failed("The data this scanner needs is not installed.", false)
+        : await runAttempt(adapter, audit, 1, data?.dir);
+    if (attempt.canRetry) {
+      ports.log(`${adapter.stage}: failed, trying once more`);
+      attempt = await runAttempt(adapter, audit, 2, data?.dir);
+    }
+  } catch {
+    // The error text is left out, because it can quote scanned content.
+    attempt = failed("The scanner could not be run because of an internal error.", false);
   }
   // A stage that is not ok must say why, or the result would be invalid. An adapter can return an empty note.
   const reason = attempt.note?.trim() || (attempt.status === "ok" ? undefined : "The scanner gave no reason.");
   const notes = [reason, ports.workspace.coverageNote].filter((note) => note !== undefined);
   const stage = stageRun(adapter, attempt.status, ports.now() - startedAt, notes.join(" "), data?.publishedAt);
   ports.log(`${adapter.stage}: ${attempt.status}`);
-  return { stage, findings: attempt.findings };
-}
-
-async function findData({ dataId }: ScannerAdapter, ports: AuditPorts): Promise<ScannerData | undefined> {
-  if (dataId === undefined) return undefined;
-  try {
-    return await ports.scannerData(dataId);
-  } catch {
-    return undefined; // Data that cannot be looked up is as useless as missing data, and must not end the audit.
-  }
+  return { applies: true, stage, findings: attempt.findings };
 }
 
 async function runAttempt(
@@ -161,15 +164,17 @@ async function runAttempt(
   const outcome = await ports.runCommand({ ...spec, timeoutMs });
   const output = readOutcome(outcome, spec.exitCodes, timeoutMs);
   if ("status" in output) return output;
+  let findings: RawFinding[];
   try {
-    const findings = normalizeSarif(adapter.toSarif(output, context), adapter, sourceDir, files);
-    const coverage = adapter.coverage?.(output, target, context);
-    // A second run would leave the same gap, and what was found is still true.
-    return { status: coverage?.status ?? "ok", findings, note: coverage?.note, canRetry: false };
-  } catch {
+    findings = normalizeSarif(adapter.toSarif(output, context), adapter, sourceDir, files);
+  } catch (error) {
+    if (error instanceof DescribeError) throw error;
     // The error text is left out: it can quote the report, which comes from scanned content.
     return failed("The scanner wrote a report that could not be read.", true);
   }
+  const coverage = adapter.coverage?.(output, target, context);
+  // A second run would leave the same gap, and what was found is still true.
+  return { status: coverage?.status ?? "ok", findings, note: coverage?.note, canRetry: false };
 }
 
 function readOutcome(
