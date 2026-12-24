@@ -1,0 +1,32 @@
+{
+  "schema_version": "1.6.0",
+  "id": "GHSA-yant-0002-label",
+  "modified": "2026-01-01T00:00:00Z",
+  "published": "2026-01-01T00:00:00Z",
+  "aliases": ["CVE-0000-0002"],
+  "summary": "Invented: a severity label and no CVSS score",
+  "affected": [
+    {
+      "package": {
+        "ecosystem": "npm",
+        "name": "yant-fixture-label"
+      },
+      "ranges": [
+        {
+          "type": "SEMVER",
+          "events": [
+            {
+              "introduced": "0"
+            },
+            {
+              "fixed": "2.0.1"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "database_specific": {
+    "severity": "HIGH"
+  }
+}

@@ -14,7 +14,7 @@
     "test": "bun --filter site test",
     "deps:check": "bun scripts/deps-check.ts",
     "check": "bun run check:lint && bun run check:types && bun run check:test",
-    "check:lint": "biome check packages apps/cli apps/runner images scripts/*.mts",
+    "check:lint": "biome check packages apps/cli apps/runner images fixtures/osv-db scripts/*.mts",
     "check:types": "tsc -p tsconfig.neutral.json && tsc -p tsconfig.bun.json",
     "check:test": "bun test ./packages ./apps/cli ./apps/runner && bun test ./scripts",
     "prepare": "[ ! -e .git ] || git config core.hooksPath .githooks",
