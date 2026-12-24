@@ -2,9 +2,10 @@ name: engine
 
 on:
   push:
-    branches: [main]
+    branches: [main, develop]
     paths: &engine-paths
       - ".dockerignore"
+      - ".githooks/**"
       - ".github/workflows/engine.yml"
       - "apps/cli/**"
       - "apps/runner/**"
