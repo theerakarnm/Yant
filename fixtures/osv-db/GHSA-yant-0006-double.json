@@ -1,0 +1,32 @@
+{
+  "schema_version": "1.6.0",
+  "id": "GHSA-yant-0006-double",
+  "modified": "2026-01-01T00:00:00Z",
+  "published": "2026-01-01T00:00:00Z",
+  "aliases": ["CVE-0000-0006"],
+  "summary": "Invented: the less serious of two on one package, fixed first",
+  "affected": [
+    {
+      "package": {
+        "ecosystem": "npm",
+        "name": "yant-fixture-double"
+      },
+      "ranges": [
+        {
+          "type": "SEMVER",
+          "events": [
+            {
+              "introduced": "0"
+            },
+            {
+              "fixed": "1.1.0"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "database_specific": {
+    "severity": "LOW"
+  }
+}

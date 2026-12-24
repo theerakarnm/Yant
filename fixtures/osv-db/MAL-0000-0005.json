@@ -1,0 +1,25 @@
+{
+  "schema_version": "1.6.0",
+  "id": "MAL-0000-0005",
+  "modified": "2026-01-01T00:00:00Z",
+  "published": "2026-01-01T00:00:00Z",
+  "summary": "Invented: the package itself is malicious",
+  "affected": [
+    {
+      "package": {
+        "ecosystem": "npm",
+        "name": "yant-fixture-malware"
+      },
+      "ranges": [
+        {
+          "type": "SEMVER",
+          "events": [
+            {
+              "introduced": "0"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

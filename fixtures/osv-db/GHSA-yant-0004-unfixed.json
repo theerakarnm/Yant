@@ -1,0 +1,29 @@
+{
+  "schema_version": "1.6.0",
+  "id": "GHSA-yant-0004-unfixed",
+  "modified": "2026-01-01T00:00:00Z",
+  "published": "2026-01-01T00:00:00Z",
+  "aliases": ["CVE-0000-0004"],
+  "summary": "Invented: no version fixes it",
+  "affected": [
+    {
+      "package": {
+        "ecosystem": "npm",
+        "name": "yant-fixture-unfixed"
+      },
+      "ranges": [
+        {
+          "type": "SEMVER",
+          "events": [
+            {
+              "introduced": "0"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "database_specific": {
+    "severity": "MODERATE"
+  }
+}
