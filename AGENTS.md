@@ -10,6 +10,12 @@ The Yant audit engine: `yant scan <dir>` copies a directory, runs scanners on th
 The engine outputs JSON only.
 Payments, accounts, PDF, email, storage and job orchestration do not belong here.
 
+## Design
+
+- Read `docs/design/engine.md` before engine work, and follow the order in `docs/design/roadmap.md`.
+- Update the status labels and the design in the same change as the code.
+- Stop and ask when code needs to depart from the design.
+
 ## Commands
 
 ```bash
