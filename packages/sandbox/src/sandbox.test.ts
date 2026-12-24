@@ -6,6 +6,7 @@ import { dirname, join } from "node:path";
 import type { ScannerAdapter } from "@yant/core";
 import { auditDirectory } from "./audit-directory.ts";
 import { runCommand } from "./command.ts";
+import { resolveDataRoot } from "./data-root.ts";
 import { readScannerData } from "./scanner-data.ts";
 import { InputError, prepareWorkspace } from "./workspace.ts";
 
@@ -191,6 +192,47 @@ describe("runCommand", () => {
     await chmod(tool, 0o600);
     const spec = { argv: [tool] as const, timeoutMs: 1000, reportPath: tool, exitCodes };
     expect((await runCommand(spec, temp, temp)).status).toBe("failed");
+  });
+});
+
+describe("resolveDataRoot", () => {
+  const resolve = (value: string | undefined, ...execArgv: string[]) =>
+    resolveDataRoot({ env: { YANT_DATA_DIR: value, HOME: "/home/from-env" }, execArgv, home: "/home/a" });
+  const standard = { dataRoot: "/home/a/.yant/data", warning: undefined };
+
+  test.each([
+    ["not set", undefined],
+    ["empty", ""],
+  ])("a variable that is %s gives the folder in the home folder, however the app starts", (_name, value) => {
+    expect(resolve(value)).toEqual(standard);
+    expect(resolve(value, "--no-env-file")).toEqual(standard);
+    expect(resolve(value, "--no-env-file", "--env-file=.env")).toEqual(standard);
+  });
+
+  test("an absolute path counts when no env file was loaded", () => {
+    const expected = { dataRoot: "/data/ข้อมูล a", warning: undefined };
+    expect(resolve("/data/ข้อมูล a", "--no-env-file")).toEqual(expected);
+    expect(resolve("/data/ข้อมูล a", "--config=/dev/null", "--no-env-file")).toEqual(expected);
+  });
+
+  test.each([
+    ["no flag", []],
+    ["another flag", ["--no-env-files", "--config=/dev/null"]],
+    ["a named env file", ["--no-env-file", "--env-file=.env"]],
+    ["a named env file before the flag", ["--env-file=.env", "--no-env-file"]],
+    ["a named env file as its own argument", ["--no-env-file", "--env-file", ".env"]],
+    ["an env file without a name", ["--no-env-file", "--env-file="]],
+  ])("any path is ignored with %s, and the warning does not repeat it", (_name, execArgv) => {
+    for (const value of ["/data/chosen", "chosen", "../chosen"]) {
+      const { dataRoot, warning } = resolve(value, ...execArgv);
+      expect(dataRoot).toBe(standard.dataRoot);
+      expect(warning).toStartWith("YANT_DATA_DIR was ignored");
+      expect(warning).not.toContain("chosen");
+    }
+  });
+
+  test.each(["data", "./data", "../data", "~/data", " /data"])("the relative path %j is an input error", (value) => {
+    expect(() => resolve(value, "--no-env-file")).toThrow(new InputError("YANT_DATA_DIR must be an absolute path"));
   });
 });
 

@@ -1,10 +1,9 @@
 #!/usr/bin/env -S bun --config=/dev/null --no-env-file
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { type JobManifestV1, jobManifestV1Schema } from "@yant/contracts";
-import { auditDirectory, InputError } from "@yant/sandbox";
+import { auditDirectory, InputError, resolveDataRoot } from "@yant/sandbox";
 import { gitleaks } from "@yant/scanner-gitleaks";
 import { resolveKeys, writeResult } from "./store.ts";
 
@@ -17,12 +16,14 @@ async function main(): Promise<void> {
     throw new InputError(`only tier "basic" with stage "scan" works, got "${manifest.tier}" with "${manifest.stage}"`);
   }
   const { input, output } = await resolveKeys(store, manifest.inputKey, manifest.outputKey);
+  const { dataRoot, warning } = resolveDataRoot({ env: process.env, execArgv: process.execArgv, home: homedir() });
+  if (warning !== undefined) console.error(`yant-runner: ${warning}`);
   const result = await auditDirectory(input, {
     jobId: manifest.jobId,
     tier: manifest.tier,
     maxMinutes: manifest.budget.maxMinutes,
     adapters: [gitleaks],
-    dataRoot: join(homedir(), ".yant", "data"),
+    dataRoot,
     log: (message) => console.error(`yant-runner: ${message}`),
   });
   await writeResult(output, `${JSON.stringify(result, null, 2)}\n`);

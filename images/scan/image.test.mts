@@ -39,6 +39,15 @@ test("without network the image finds the same as the CLI", async () => {
   expect(snapshot(input)).toEqual(before);
 }, 120_000);
 
+// Bun must report its flags on Linux as well. Otherwise the variable would be ignored and the scan would exit with 0.
+test("the image uses YANT_DATA_DIR and refuses a relative path", async () => {
+  const { store } = makeStore("clean");
+  const flags = ["-e", "YANT_DATA_DIR=relative", "-v", `${store}:/store`];
+  const { exitCode, stderr } = await container(...flags, "yant-scan", "/store/manifest.json", "--store", "/store");
+  expect(exitCode, stderr).toBe(2);
+  expect(stderr).toContain("yant-runner: YANT_DATA_DIR must be an absolute path");
+}, 120_000);
+
 test("the image does not run as root and holds only what the runner needs", async () => {
   const script =
     "id -u; ls /yant /yant/apps /yant/node_modules/.bun; find /yant -name '*.test.ts' -not -path '*/node_modules/*'";

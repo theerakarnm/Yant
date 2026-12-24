@@ -6,8 +6,8 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { type AuditResultV1, auditResultV1Schema } from "@yant/contracts";
 
-const RUNNER = fileURLToPath(new URL("../../runner/src/main.ts", import.meta.url));
-const CLI = fileURLToPath(new URL("../src/main.ts", import.meta.url));
+export const RUNNER = fileURLToPath(new URL("../../runner/src/main.ts", import.meta.url));
+export const CLI = fileURLToPath(new URL("../src/main.ts", import.meta.url));
 const FIXTURES = fileURLToPath(new URL("../../../fixtures/repos/", import.meta.url));
 
 export const temp = mkdtempSync(join(tmpdir(), "yant-test-"));
@@ -56,12 +56,18 @@ export interface AppRun {
 interface RunOptions {
   cwd?: string;
   path?: string;
+  env?: Record<string, string | undefined>;
 }
 
 export async function run(argv: string[], options: RunOptions = {}): Promise<AppRun> {
   const child = Bun.spawn(argv, {
     cwd: options.cwd ?? temp,
-    env: { ...process.env, ...engineEnv, ...(options.path === undefined ? {} : { PATH: options.path }) },
+    env: {
+      ...process.env,
+      ...engineEnv,
+      ...(options.path === undefined ? {} : { PATH: options.path }),
+      ...options.env,
+    },
     stdout: "pipe",
     stderr: "pipe",
   });
