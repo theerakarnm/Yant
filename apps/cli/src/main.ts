@@ -4,20 +4,21 @@
 import { randomUUID } from "node:crypto";
 import { writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { auditDirectory, InputError } from "@yant/sandbox";
+import { auditDirectory, InputError, resolveDataRoot } from "@yant/sandbox";
 import { gitleaks } from "@yant/scanner-gitleaks";
 
 const USAGE = "usage: yant scan <dir> [--out <file>]";
 
 async function main(): Promise<void> {
   const { directory, out } = readArguments();
+  const { dataRoot, warning } = resolveDataRoot({ env: process.env, execArgv: process.execArgv, home: homedir() });
+  if (warning !== undefined) console.error(`yant: ${warning}`);
   const result = await auditDirectory(directory, {
     jobId: randomUUID(),
     tier: "basic",
     adapters: [gitleaks],
-    dataRoot: join(homedir(), ".yant", "data"),
+    dataRoot,
     log: (message) => console.error(`yant: ${message}`),
     ...(out === undefined ? {} : { ignoreFile: out }),
   });
