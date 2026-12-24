@@ -43,6 +43,7 @@ const sarif = (...hits: Hit[]) =>
       },
     ],
   });
+const INTERNAL_ERROR = "The scanner could not be run because of an internal error.";
 const report = (text: string | undefined, exitCode = 0): CommandOutcome => ({
   status: "exited",
   exitCode,
@@ -355,27 +356,44 @@ describe("scanner data", () => {
     expect(lookups).toEqual(["db-a"]);
   });
 
+  test("its date is on the stage after an internal error", async () => {
+    const command = () => {
+      throw new Error("no command");
+    };
+    const { ports } = setupData({});
+    const { stages } = await runAudit(request, [withData({ command })], ports);
+    expect(stages[0]).toMatchObject({
+      status: "failed",
+      coverageNote: INTERNAL_ERROR,
+      dataPublishedAt: "2026-01-02T03:04:05Z",
+    });
+  });
+
   test.each([
-    ["is missing", async () => undefined],
-    ["cannot be looked up", () => Promise.reject(new Error("text from the disk"))],
+    ["is missing", "The data this scanner needs is not installed.", async () => undefined],
+    ["cannot be looked up", INTERNAL_ERROR, () => Promise.reject(new Error("text from the disk"))],
     [
       "makes the lookup crash",
+      INTERNAL_ERROR,
       () => {
         throw new Error("text from the disk");
       },
     ],
-  ] as [string, AuditPorts["scannerData"]][])("data that %s fails one stage and starts no command", async (_, find) => {
-    const { ports, calls, lookups } = setupData({ "tool-b": [report(sarif({ at: [1, 1, 1, 9] }))] }, find);
-    const result = await runAudit(request, [withData(), adapter("tool-b")], ports);
-    expect(result.stages.map((stage) => stage.status)).toEqual(["failed", "ok"]);
-    expect(result.stages[0]?.coverageNote).toBe("The data this scanner needs is not installed.");
-    expect(result.stages[0]).not.toHaveProperty("dataPublishedAt");
-    expect(calls.map((call) => call.argv[0])).toEqual(["tool-b"]);
-    expect(lookups).toEqual(["db-a"]);
-    expect(result.findings).toHaveLength(1);
-    expect(result.score.complete).toBe(false);
-    expect(JSON.stringify(result)).not.toContain("text from the disk");
-  });
+  ] as [string, string, AuditPorts["scannerData"]][])(
+    "data that %s fails one stage and starts no command",
+    async (_name, note, find) => {
+      const { ports, calls, lookups } = setupData({ "tool-b": [report(sarif({ at: [1, 1, 1, 9] }))] }, find);
+      const result = await runAudit(request, [withData(), adapter("tool-b")], ports);
+      expect(result.stages.map((stage) => stage.status)).toEqual(["failed", "ok"]);
+      expect(result.stages[0]?.coverageNote).toBe(note);
+      expect(result.stages[0]).not.toHaveProperty("dataPublishedAt");
+      expect(calls.map((call) => call.argv[0])).toEqual(["tool-b"]);
+      expect(lookups).toEqual(["db-a"]);
+      expect(result.findings).toHaveLength(1);
+      expect(result.score.complete).toBe(false);
+      expect(JSON.stringify(result)).not.toContain("text from the disk");
+    },
+  );
 
   test("a skipped scanner and one that needs no data look nothing up", async () => {
     const { ports, lookups } = setupData({ "tool-b": [report(sarif())] });
@@ -428,6 +446,49 @@ test("the second command starts before the first one ends", async () => {
   expect(findings).toHaveLength(2);
 });
 
+describe("a crash inside the engine or an adapter costs one stage", () => {
+  const crash = () => {
+    throw new Error("text from the repo");
+  };
+  const unreadable = "The scanner wrote a report that could not be read.";
+  /** Every attempt of tool-a would find something, so a retry or a lost error is visible. */
+  const auditWith = async (patch: Partial<ScannerAdapter>, prepare: (ports: AuditPorts) => void = () => {}) => {
+    const text = sarif({ at: [1, 1, 1, 9] });
+    const { ports, calls } = setup({
+      "tool-a": [report(text), report(text)],
+      "tool-b": [report(sarif({ rule: "rule-b", at: [1, 1, 1, 9] }))],
+    });
+    prepare(ports);
+    const result = await runAudit(request, [adapter("tool-a", patch), adapter("tool-b")], ports);
+    expect(result.stages.map((stage) => stage.status)).toEqual(["failed", "ok"]);
+    expect(result.findings.map((finding) => finding.sources)).toEqual([[{ tool: "tool-b", ruleId: "rule-b" }]]);
+    expect(result.score).toMatchObject({ complete: false, light: "amber" });
+    expect(JSON.stringify(result)).not.toContain("text from the repo");
+    return { note: result.stages[0]?.coverageNote, attempts: calls.filter(({ argv }) => argv[0] === "tool-a").length };
+  };
+
+  test.each([
+    ["appliesTo", INTERNAL_ERROR, 0],
+    ["command", INTERNAL_ERROR, 0],
+    ["describe", INTERNAL_ERROR, 1],
+    ["coverage", INTERNAL_ERROR, 1],
+    ["toSarif", unreadable, 2], // It fails on the report, and a second run can write a good one.
+  ] as const)("%s throws", async (member, note, attempts) => {
+    expect(await auditWith({ [member]: crash })).toEqual({ note, attempts });
+  });
+
+  test("runCommand rejects", async () => {
+    const seen = await auditWith({}, (ports) => {
+      const { runCommand } = ports;
+      ports.runCommand = async (spec) => {
+        const outcome = await runCommand(spec);
+        return spec.argv[0] === "tool-a" ? crash() : outcome;
+      };
+    });
+    expect(seen).toEqual({ note: INTERNAL_ERROR, attempts: 1 });
+  });
+});
+
 // An adapter builds its answers from the report, so a hostile repo can shape them. The worst it may cost is one stage.
 describe("bad adapter output fails one stage only", () => {
   const auditWith = async (bad: ScannerAdapter, text = sarif({ at: [1, 1, 1, 9] })) => {
@@ -460,13 +521,6 @@ describe("bad adapter output fails one stage only", () => {
   ])("describe returns %s", async (_name, patch) => {
     const result = await auditWith(adapter("tool-a", {}, patch as Partial<RuleMeta>));
     expect(JSON.stringify(result)).not.toContain("forged");
-  });
-
-  test("describe throws", async () => {
-    const describe = () => {
-      throw new Error("text from the repo");
-    };
-    expect(JSON.stringify(await auditWith(adapter("tool-a", { describe })))).not.toContain("text from the repo");
   });
 
   test.each([
