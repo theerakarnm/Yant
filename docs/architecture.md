@@ -80,11 +80,14 @@ The sandbox looks for `<data root>/<dataId>/data.json`:
 **Data root.** It is `YANT_DATA_DIR`, or `.yant/data` in the home folder when the variable is missing or empty.
 A relative path is an input error with exit code 2.
 
-**The `.env` rule.** Bun loads the `.env` files of the current folder when an app is started with `bun <file>` or `bun run <file>`, and that folder can be the scanned repo.
-A repo could then choose the data it is judged by.
-Both apps therefore ignore `YANT_DATA_DIR` unless Bun was started with `--no-env-file` and without `--env-file`.
+**The safe start.** Start `yant` and `yant-runner` directly, or with `bun --config=/dev/null --no-env-file <file>`.
+The first line of each `main.ts` sets both flags for a direct start.
+Without them Bun loads the `.env` files and the `bunfig.toml` of the current folder, and that folder can be the scanned repo.
+A repo could then choose the data it is judged by, or run its own code in a `preload` script.
+Both apps therefore ignore `YANT_DATA_DIR` unless Bun was started with both flags, spelled exactly like this, and without `--env-file`.
 They print a warning when they ignore it, without its value.
-The first line of each `main.ts` sets the flag, so the variable works when `yant` or `yant-runner` is started directly.
+The check is only there for a user who forgets the flags.
+A `preload` script runs before the app and can fake the flags, so only the safe start protects against it.
 
 ## Results that do not overclaim
 
