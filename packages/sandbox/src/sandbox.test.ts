@@ -48,6 +48,7 @@ describe("prepareWorkspace", () => {
 
     const workspace = await prepareWorkspace(repo, { maxFileBytes: 1024 });
     expect([...workspace.files].sort()).toEqual([".env", "nul.js", "src/a.ts", "text.png"]);
+    expect([...workspace.omittedFiles].sort()).toEqual(["big.txt", "folder-link", "link", "pipe", "real.png"]);
     expect(workspace.coverageNote).toMatch(/1 binary/);
     expect(workspace.coverageNote).toMatch(/1 over/);
     expect(workspace.coverageNote).toMatch(/3 links/);
@@ -57,6 +58,33 @@ describe("prepareWorkspace", () => {
     expect(readFileSync(join(workspace.sourceRoot, "src/a.ts"), "utf8")).toBe("a");
     await workspace.cleanUp();
     expect(existsSync(workspace.root)).toBe(false);
+  });
+
+  test("names every file it left out, at any depth", async () => {
+    const repo = await makeRepo({
+      "a.ts": "a",
+      "web/yarn.lock": "x".repeat(2000),
+      "web/locked/package.json": "{}",
+      "web/ข้อมูล, a:b/pnpm-lock.yaml": "x".repeat(2000),
+      "web/node_modules/x/package.json": "{}",
+    });
+    await chmod(join(repo, "web/locked/package.json"), 0o000);
+    await symlink("missing", join(repo, "web/package-lock.json"));
+    const workspace = await prepareWorkspace(repo, { maxFileBytes: 1024 });
+    await workspace.cleanUp();
+    expect([...workspace.files]).toEqual(["a.ts"]);
+    expect([...workspace.omittedFiles].sort()).toEqual([
+      "web/locked/package.json",
+      "web/package-lock.json",
+      "web/yarn.lock",
+      "web/ข้อมูล, a:b/pnpm-lock.yaml",
+    ]);
+  });
+
+  test("a copy with nothing left out names nothing", async () => {
+    const workspace = await prepareWorkspace(await makeRepo({ "a.ts": "a", ".git/config": "", "dist/a.js": "" }));
+    await workspace.cleanUp();
+    expect(workspace.omittedFiles).toEqual([]);
   });
 
   test("the content hash depends on names and contents only", async () => {

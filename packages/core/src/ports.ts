@@ -16,6 +16,11 @@ export interface Workspace {
   contentHash: string;
   /** Paths of the copied files, relative to the scanned root. */
   files: readonly string[];
+  /**
+   * Paths of everything that was left out because of its size or type, links included. Without them a lockfile that is
+   * too large would look like no lockfile. Excluded folders are not listed.
+   */
+  omittedFiles: readonly string[];
   totalBytes: number;
   /** Which files were left out of the copy, when any were. */
   coverageNote?: string;

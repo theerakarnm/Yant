@@ -1,5 +1,6 @@
 import { type Category, findingSchema, type StackProfile } from "@yant/contracts";
 import type { z } from "zod";
+import type { DependencyFile } from "./dependency-files.ts";
 
 /** Default time limit for one run of one tool. */
 export const DEFAULT_TIMEOUT_MS = 3 * 60 * 1000;
@@ -10,6 +11,7 @@ export type Ecosystem = "npm" | "python" | "go" | "php" | "ruby" | "rust" | "jav
 /** What core knows about the scanned copy before any tool runs. */
 export interface ScanTarget {
   stack: StackProfile;
+  dependencyFiles: readonly DependencyFile[];
   totalBytes: number;
 }
 
@@ -84,7 +86,10 @@ export interface ScannerAdapter {
   category: Category;
   /** The pinned version, also recorded when the tool never started. */
   toolVersion: string;
-  /** Ecosystems whose dependencies the tool checks. Empty for a tool that does not look at dependencies. */
+  /**
+   * Ecosystems whose dependencies the tool checks. Empty for a tool that does not look at dependencies. Core reports a
+   * gap for every ecosystem of the repo that no scanner lists.
+   */
   ecosystems: readonly Ecosystem[];
   appliesTo(target: ScanTarget): boolean;
   command(context: ScanContext): CommandSpec;

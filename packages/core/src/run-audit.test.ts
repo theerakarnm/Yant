@@ -9,6 +9,7 @@ import {
   type RuleMeta,
   runAudit,
   type ScannerAdapter,
+  type ScanTarget,
 } from "./index.ts";
 
 const jobId = "3f0c9c1e-6d1f-4c53-9a39-0f6d6f1f2a10";
@@ -72,7 +73,11 @@ function adapter(id = "tool-a", patch: Partial<ScannerAdapter> = {}, meta: Parti
   };
 }
 
-function setup(outcomes: Record<string, CommandOutcome[]>, files: Record<string, string> = { "a.ts": "" }) {
+function setup(
+  outcomes: Record<string, CommandOutcome[]>,
+  files: Record<string, string> = { "a.ts": "" },
+  omittedFiles: string[] = [],
+) {
   const calls: CommandSpec[] = [];
   let id = 0;
   let clock = 0;
@@ -83,6 +88,7 @@ function setup(outcomes: Record<string, CommandOutcome[]>, files: Record<string,
       reportDir: "/reports",
       contentHash: "0".repeat(64),
       files: Object.keys(files),
+      omittedFiles,
       totalBytes: 10,
       readText: async (path) => files[path] ?? "",
     },
@@ -192,7 +198,7 @@ describe("the adapter interface", () => {
     expect(calls).toHaveLength(1);
     expect(result.stages[0]).toMatchObject({ status: "failed", coverageNote: "1 file not checked." });
     expect(result.findings).toHaveLength(1);
-    expect(result.score.complete).toBe(false);
+    expect(result.score).toMatchObject({ complete: false, light: "amber", categories: { security: 80 } });
   });
 
   test("a failed coverage without findings is not a clean result", async () => {
@@ -225,7 +231,13 @@ describe("the adapter interface", () => {
     const { ports } = setup({ "tool-a": [report(sarif())] }, { "package.json": "{}" });
     await runAudit(request, [spy], ports);
     const context = { sourceDir: "source", sourceRoot: "/work/source", reportPath: "/reports/tool-a-1.sarif" };
-    const target = { stack: expect.objectContaining({ languages: ["javascript"] }), totalBytes: 10 };
+    const target = {
+      stack: expect.objectContaining({ languages: ["javascript"] }),
+      dependencyFiles: [
+        { path: "package.json", ecosystem: "npm", kind: "manifest", declares: false, workspaceRoot: false },
+      ],
+      totalBytes: 10,
+    };
     expect(seen).toEqual({ appliesTo: target, command: context, toSarif: context, coverage: [target, context] });
   });
 
@@ -691,6 +703,206 @@ describe("fingerprint", () => {
   });
 });
 
+describe("dependency files", () => {
+  const audit = async (
+    files: Record<string, string>,
+    omitted: string[] = [],
+    patch: Partial<ScannerAdapter> = {},
+    prepare: (ports: AuditPorts) => void = () => {},
+  ) => {
+    let dependencyFiles: ScanTarget["dependencyFiles"] = [];
+    const spy = adapter("tool-a", {
+      appliesTo: (target) => {
+        dependencyFiles = target.dependencyFiles;
+        return true;
+      },
+      ...patch,
+    });
+    const { ports } = setup({ "tool-a": [report(sarif())] }, files, omitted);
+    prepare(ports);
+    const { stages, score } = await runAudit(request, [spy], ports);
+    return { dependencyFiles, stages, score, unchecked: stages.slice(1).map(({ stage }) => stage) };
+  };
+  const manifest = JSON.stringify({ dependencies: { next: "1" } });
+
+  test("a language nobody checks gives one skipped stage and an incomplete scan", async () => {
+    const { stages, score } = await audit({ "requirements.txt": "", "go.mod": "" });
+    const skipped = { status: "skipped", toolVersion: ENGINE_VERSION, durationMs: 0, costUsd: 0 } as const;
+    expect(stages.slice(1)).toEqual([
+      { ...skipped, stage: "B2.dependencies.go", coverageNote: "พบ dependency ของ Go แต่เวอร์ชันนี้ยังไม่ตรวจ" },
+      { ...skipped, stage: "B2.dependencies.python", coverageNote: "พบ dependency ของ Python แต่เวอร์ชันนี้ยังไม่ตรวจ" },
+    ]);
+    expect(score).toMatchObject({ complete: false, light: null, categories: { security: 100 } });
+  });
+
+  test.each(["setup.py", "Pipfile.lock", "requirements/base.txt"])("a repo with only %s is not green", async (path) => {
+    for (const { stages, score } of [await audit({ [path]: "" }), await audit({}, [path])]) {
+      expect(stages.slice(1)).toMatchObject([{ stage: "B2.dependencies.python", status: "skipped" }]);
+      expect(score).toMatchObject({ complete: false, light: null });
+    }
+  });
+
+  test("without any scanner the skipped stages are still there", async () => {
+    const { ports } = setup({}, { "requirements.txt": "", "go.mod": "" });
+    const { stages, score } = await runAudit(request, [], ports);
+    expect(stages.map(({ status }) => status)).toEqual(["skipped", "skipped"]);
+    expect(score).toMatchObject({ complete: false, light: null, categories: { security: null } });
+  });
+
+  test.each([
+    ["python", "manifest", ["requirements.txt", "requirements-dev.txt", "requirements/base.txt"]],
+    ["python", "manifest", ["pyproject.toml", "setup.py", "Pipfile"]],
+    ["python", "lockfile", ["poetry.lock", "uv.lock", "Pipfile.lock"]],
+    ["go", "manifest", ["go.mod"]],
+    ["php", "manifest", ["composer.json"]],
+    ["php", "lockfile", ["composer.lock"]],
+    ["ruby", "manifest", ["Gemfile"]],
+    ["ruby", "lockfile", ["Gemfile.lock"]],
+    ["rust", "manifest", ["Cargo.toml"]],
+    ["rust", "lockfile", ["Cargo.lock"]],
+    ["java", "manifest", ["pom.xml", "build.gradle", "build.gradle.kts"]],
+    ["npm", "lockfile", ["package-lock.json", "npm-shrinkwrap.json", "pnpm-lock.yaml", "yarn.lock", "bun.lock"]],
+    ["npm", "lockfile", ["bun.lockb"]],
+  ] as const)("%s %s names", async (ecosystem, kind, names) => {
+    for (const name of names) {
+      const file = { path: `sub dir/${name}`, ecosystem, kind, workspaceRoot: false };
+      for (const { dependencyFiles, unchecked } of [
+        await audit({ "a.ts": "", [file.path]: "" }),
+        await audit({ "a.ts": "" }, [file.path]),
+      ]) {
+        expect(dependencyFiles).toEqual([file]);
+        expect(unchecked).toEqual([`B2.dependencies.${ecosystem}`]);
+      }
+    }
+  });
+
+  test("one language gives one stage, whatever the number of files", async () => {
+    const files = { "a/go.mod": "", "b/go.mod": "", "b/c/go.mod": "" };
+    expect((await audit(files)).unchecked).toEqual(["B2.dependencies.go"]);
+  });
+
+  test("other names are not dependency files", async () => {
+    const names = [
+      "Requirements.txt",
+      "my-requirements.txt",
+      "requirements.txt.bak",
+      "requirements/base.md",
+      "requirements/dev/base.txt",
+      "Requirements/base.txt",
+      "my-requirements/base.txt",
+      "requirements-dev/base.txt",
+      "setup.cfg",
+      "docs/setup.py.txt",
+      "go.mod/readme",
+      "GO.MOD",
+      "xpackage.json",
+      "package.json5",
+      "constructor",
+      "__proto__",
+      "toString",
+      "go.mod\n",
+      " go.mod",
+    ];
+    const { dependencyFiles, unchecked, score } = await audit(
+      Object.fromEntries(names.map((name) => [name, "{}"])),
+      names,
+    );
+    expect(dependencyFiles).toEqual([]);
+    expect(unchecked).toEqual([]);
+    expect(score).toMatchObject({ complete: true, light: "green" });
+  });
+
+  test("the stage disappears when a scanner lists the language, and a scanner that does not apply counts", async () => {
+    const files = { "requirements.txt": "", "go.mod": "", "package.json": manifest };
+    const checked = await audit(files, [], { ecosystems: ["python", "npm"] });
+    expect(checked.unchecked).toEqual(["B2.dependencies.go"]);
+    const all = await audit(files, [], { ecosystems: ["python", "npm", "go"], appliesTo: () => false });
+    expect(all.unchecked).toEqual([]);
+    expect(all.score.complete).toBe(true);
+  });
+
+  test.each([
+    ["dependencies", '{"dependencies":{"a":"1"}}', true],
+    ["devDependencies", '{"devDependencies":{"a":"1"}}', true],
+    ["optionalDependencies", '{"optionalDependencies":{"a":"1"}}', true],
+    ["peerDependencies", '{"peerDependencies":{"a":"1"}}', true],
+    ["nothing", "{}", false],
+    ["empty groups", '{"dependencies":{},"devDependencies":{}}', false],
+    ["an unknown group", '{"bundleDependencies":["a"],"constructor":{"a":"1"}}', false],
+    ["an empty file", "", true],
+    ["broken JSON", '{"dependencies":', true],
+    ["a byte order mark", "\ufeff{}", true],
+    ["null", "null", true],
+    ["a list", "[]", true],
+    ["text", '"x"', true],
+    ["a group that is null", '{"dependencies":null}', true],
+    ["a group that is a number", '{"dependencies":3}', true],
+    ["a group that is a list", '{"dependencies":[]}', true],
+    ["endless nesting", "[".repeat(200_000), true],
+    ["a group written twice", '{"dependencies":{"a":"1"},"dependencies":{}}', false],
+  ])("a package.json with %s", async (_name, text, declares) => {
+    const { dependencyFiles, unchecked, score } = await audit({ "package.json": text });
+    expect(dependencyFiles).toEqual([
+      { path: "package.json", ecosystem: "npm", kind: "manifest", declares, workspaceRoot: false },
+    ]);
+    expect(unchecked).toEqual(declares ? ["B2.dependencies.npm"] : []);
+    expect(score).toMatchObject({ complete: !declares, light: declares ? null : "green" });
+  });
+
+  test("the npm stage has its own label", async () => {
+    const { stages } = await audit({ "package.json": manifest });
+    expect(stages[1]?.coverageNote).toBe("พบ dependency ของ npm แต่เวอร์ชันนี้ยังไม่ตรวจ");
+  });
+
+  test("a package.json that is not in the copy or cannot be read declares dependencies", async () => {
+    const expected: ScanTarget["dependencyFiles"] = [
+      { path: "package.json", ecosystem: "npm", kind: "manifest", declares: true, workspaceRoot: false },
+    ];
+    const omitted = await audit({ "a.ts": "" }, ["package.json"]);
+    const unreadable = await audit({ "package.json": "{}" }, [], {}, (ports) => {
+      ports.workspace.readText = async () => {
+        throw new Error("no permission");
+      };
+    });
+    for (const { dependencyFiles, unchecked, stages } of [omitted, unreadable]) {
+      expect(dependencyFiles).toEqual(expected);
+      expect(unchecked).toEqual(["B2.dependencies.npm"]);
+      expect(JSON.stringify(stages)).not.toContain("no permission");
+    }
+  });
+
+  test.each([
+    ["beside a manifest without dependencies", { "package.json": "{}", "yarn.lock": "" }, []],
+    ["without a manifest", { "yarn.lock": "" }, ["B2.dependencies.npm"]],
+    ["below a manifest without dependencies", { "package.json": "{}", "web/yarn.lock": "" }, ["B2.dependencies.npm"]],
+  ] as [string, Record<string, string>, string[]][])("an npm lockfile %s", async (_name, files, unchecked) => {
+    expect((await audit(files)).unchecked).toEqual(unchecked);
+    const lockfiles = Object.keys(files).filter((path) => path.endsWith("yarn.lock"));
+    const kept = Object.fromEntries(Object.entries(files).filter(([path]) => !lockfiles.includes(path)));
+    expect((await audit({ "a.ts": "", ...kept }, lockfiles)).unchecked).toEqual(unchecked);
+  });
+
+  test.each([
+    ["a list", { "package.json": '{"workspaces":["a/*"]}' }, [], true],
+    ["an object", { "package.json": '{"workspaces":{"packages":["a/*"]}}' }, [], true],
+    ["a pnpm file", { "package.json": "{}", "pnpm-workspace.yaml": "" }, [], true],
+    ["a pnpm file outside the copy", { "package.json": "{}" }, ["pnpm-workspace.yaml"], true],
+    ["a pnpm file beside a broken manifest", { "package.json": "{", "pnpm-workspace.yaml": "" }, [], true],
+    ["a pnpm file in another folder", { "package.json": "{}", "web/pnpm-workspace.yaml": "" }, [], false],
+    ["an empty list", { "package.json": '{"workspaces":[]}' }, [], false],
+    ["null", { "package.json": '{"workspaces":null}' }, [], false],
+    ["true", { "package.json": '{"workspaces":true}' }, [], false],
+    ["numbers", { "package.json": '{"workspaces":[1]}' }, [], false],
+    ["an object without packages", { "package.json": '{"workspaces":{"nohoist":["a"]}}' }, [], false],
+  ] as [string, Record<string, string>, string[], boolean][])(
+    "workspaces given as %s",
+    async (_name, files, omitted, workspaceRoot) => {
+      const { dependencyFiles } = await audit(files, omitted);
+      expect(dependencyFiles.map((file) => file.workspaceRoot)).toEqual([workspaceRoot]);
+    },
+  );
+});
+
 test("stack detection reads package.json and Dockerfile names only", async () => {
   const profile = async (files: Record<string, string>) => {
     const { ports } = setup({ "tool-a": [report(sarif())] }, files);
@@ -705,5 +917,7 @@ test("stack detection reads package.json and Dockerfile names only", async () =>
   for (const broken of ["{", "null", '{"dependencies":3}']) {
     expect(await profile({ "package.json": broken })).toMatchObject({ languages: ["javascript"], frameworks: [] });
   }
+  const partlyBroken = '{"dependencies":{"next":"1"},"devDependencies":3}';
+  expect(await profile({ "package.json": partlyBroken })).toMatchObject({ frameworks: ["nextjs"] });
   expect(await profile({ "a.py": "" })).toMatchObject({ languages: [], hasDocker: false });
 });

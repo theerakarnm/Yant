@@ -10,15 +10,26 @@ import {
   type Tier,
 } from "@yant/contracts";
 import { groupFindings } from "./dedup.ts";
+import { findUncheckedEcosystems, listDependencyFiles, readNpmManifests } from "./dependency-files.ts";
 import { createFingerprinter } from "./fingerprint.ts";
 import type { AuditPorts, CommandOutcome } from "./ports.ts";
 import { compareFindings, normalizeSarif, type RawFinding } from "./sarif.ts";
-import type { CommandOutput, CommandSpec, ScannerAdapter, ScanTarget } from "./scanner.ts";
+import type { CommandOutput, CommandSpec, Ecosystem, ScannerAdapter, ScanTarget } from "./scanner.ts";
 import { scoreFindings } from "./scoring.ts";
 import { detectStack } from "./stack.ts";
 
 /** A test keeps this equal to the package version. */
 export const ENGINE_VERSION = "0.0.0";
+
+const ECOSYSTEM_LABELS: Record<Ecosystem, string> = {
+  npm: "npm",
+  python: "Python",
+  go: "Go",
+  php: "PHP",
+  ruby: "Ruby",
+  rust: "Rust",
+  java: "Java",
+};
 
 export interface AuditRequest {
   jobId: string;
@@ -52,22 +63,27 @@ export async function runAudit(
   ports: AuditPorts,
 ): Promise<AuditResultV1> {
   const startedAt = ports.now();
-  const stack = await detectStack(ports.workspace);
+  const manifests = await readNpmManifests(ports.workspace);
+  const stack = detectStack(ports.workspace.files, manifests);
+  const dependencyFiles = listDependencyFiles(ports.workspace, manifests);
+  const unchecked = findUncheckedEcosystems(dependencyFiles, adapters);
   const audit: Audit = {
     ports,
-    target: { stack, totalBytes: ports.workspace.totalBytes },
+    target: { stack, dependencyFiles, totalBytes: ports.workspace.totalBytes },
     files: new Set(ports.workspace.files),
     deadline: startedAt + (request.maxMinutes ?? Number.POSITIVE_INFINITY) * 60_000,
   };
 
   const runs = await Promise.all(
     adapters.map(async (adapter) => {
-      if (adapter.appliesTo(audit.target)) return { adapter, ...(await runStage(adapter, audit)) };
+      if (adapter.appliesTo(audit.target)) return { adapter, applies: true, ...(await runStage(adapter, audit)) };
       const stage = stageRun(adapter, "skipped", 0, "The scanner does not apply to this stack.");
-      return { adapter, stage, findings: [] };
+      return { adapter, applies: false, stage, findings: [] };
     }),
   );
-  const applicable = runs.filter((run) => run.stage.status !== "skipped");
+  const applicable = runs.filter((run) => run.applies);
+  // Skipped like a scanner that does not apply, but this one means the repo has something nobody looked at.
+  const complete = unchecked.length === 0 && applicable.every((run) => run.stage.status === "ok");
   const { findings, evidence } = await buildFindings(
     request.jobId,
     runs.flatMap((run) => run.findings),
@@ -85,10 +101,10 @@ export async function runAudit(
     engineVersion: ENGINE_VERSION,
     contentHash: ports.workspace.contentHash,
     stack,
-    stages: runs.map((run) => run.stage),
+    stages: [...runs.map((run) => run.stage), ...unchecked.map(uncheckedStage)],
     evidence,
     findings,
-    score: scoreFindings({ findings, assessed, complete: applicable.every((run) => run.stage.status === "ok") }),
+    score: scoreFindings({ findings, assessed, complete }),
     startedAt: new Date(startedAt).toISOString(),
     finishedAt: new Date(ports.now()).toISOString(),
   } satisfies AuditResultV1);
@@ -156,8 +172,19 @@ function readOutcome(
   }
 }
 
-function stageRun(adapter: ScannerAdapter, status: StageRun["status"], durationMs: number, note: string): StageRun {
-  const base = { stage: adapter.stage, toolVersion: adapter.toolVersion, durationMs, costUsd: 0 };
+/** Belongs to the engine and not to a tool, so the engine version stands in for the tool version. */
+function uncheckedStage(ecosystem: Ecosystem): StageRun {
+  const source = { stage: `B2.dependencies.${ecosystem}`, toolVersion: ENGINE_VERSION };
+  return stageRun(source, "skipped", 0, `พบ dependency ของ ${ECOSYSTEM_LABELS[ecosystem]} แต่เวอร์ชันนี้ยังไม่ตรวจ`);
+}
+
+function stageRun(
+  { stage, toolVersion }: Pick<ScannerAdapter, "stage" | "toolVersion">,
+  status: StageRun["status"],
+  durationMs: number,
+  note: string,
+): StageRun {
+  const base = { stage, toolVersion, durationMs, costUsd: 0 };
   if (status === "ok") return note === "" ? { ...base, status } : { ...base, status, coverageNote: note };
   return { ...base, status, coverageNote: note };
 }

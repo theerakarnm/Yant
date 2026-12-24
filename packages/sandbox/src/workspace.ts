@@ -39,6 +39,7 @@ export interface PreparedWorkspace extends Workspace {
 }
 
 type SkipReason = "binary" | "too-large" | "link" | "unreadable";
+type Skip = (reason: SkipReason, file?: string) => void;
 
 /** Copies a directory to a temp folder. The original is only read, and nothing in it is executed or followed. */
 export async function prepareWorkspace(directory: string, options: PrepareOptions = {}): Promise<PreparedWorkspace> {
@@ -57,7 +58,11 @@ export async function prepareWorkspace(directory: string, options: PrepareOption
     await mkdir(reportDir);
 
     const skipped = new Map<SkipReason, number>();
-    const skip = (reason: SkipReason) => skipped.set(reason, (skipped.get(reason) ?? 0) + 1);
+    const omittedFiles: string[] = [];
+    const skip: Skip = (reason, file) => {
+      skipped.set(reason, (skipped.get(reason) ?? 0) + 1);
+      if (file !== undefined) omittedFiles.push(file);
+    };
     const excluded = new Set<string>();
     const hashes: [path: string, sha256: string][] = [];
     let totalBytes = 0;
@@ -68,11 +73,11 @@ export async function prepareWorkspace(directory: string, options: PrepareOption
       if (source === ignoreFile) continue;
       const content = await readRegularFile(source, maxFileBytes);
       if (typeof content === "string") {
-        skip(content);
+        skip(content, path);
         continue;
       }
       if (isBinary(path, content)) {
-        skip("binary");
+        skip("binary", path);
         continue;
       }
       totalBytes += content.length;
@@ -93,6 +98,7 @@ export async function prepareWorkspace(directory: string, options: PrepareOption
       reportDir,
       contentHash: hashContent(hashes),
       files: hashes.map(([path]) => path),
+      omittedFiles,
       totalBytes,
       ...(coverageNote === undefined ? {} : { coverageNote }),
       readText: (path) => readFile(join(copyDir, path), "utf8"),
@@ -121,7 +127,7 @@ async function resolveOutput(file: string): Promise<string> {
   return join(folder, relative(dirname(path), path));
 }
 
-async function listFiles(root: string, skip: (reason: SkipReason) => void, excluded: Set<string>): Promise<string[]> {
+async function listFiles(root: string, skip: Skip, excluded: Set<string>): Promise<string[]> {
   const files: string[] = [];
   const folders = [""];
   for (let folder = folders.pop(); folder !== undefined; folder = folders.pop()) {
@@ -130,7 +136,7 @@ async function listFiles(root: string, skip: (reason: SkipReason) => void, exclu
       entries = await readFolder(join(root, folder));
     } catch {
       if (folder === "") throw new InputError("the directory cannot be read");
-      skip("unreadable");
+      skip("unreadable"); // Nobody knows what the folder holds, so there is no file to name.
       continue;
     }
     for (const entry of entries) {
@@ -142,7 +148,7 @@ async function listFiles(root: string, skip: (reason: SkipReason) => void, exclu
         // In a git worktree or submodule .git is a file.
         if (entry.name !== ".git") files.push(path);
       } else {
-        skip("link"); // Also sockets and named pipes: reading a pipe would hang.
+        skip("link", path); // Also sockets and named pipes: reading a pipe would hang.
       }
     }
     if (files.length > MAX_FILES) throw new InputError(`the directory holds more than ${MAX_FILES} files`);
