@@ -1,7 +1,17 @@
-import type { Category, Confidence, Severity, StackProfile } from "@yant/contracts";
+import { type Category, findingSchema, type StackProfile } from "@yant/contracts";
+import type { z } from "zod";
 
 /** Default time limit for one run of one tool. */
 export const DEFAULT_TIMEOUT_MS = 3 * 60 * 1000;
+
+/** Package ecosystems core can name. */
+export type Ecosystem = "npm" | "python" | "go" | "php" | "ruby" | "rust" | "java";
+
+/** What core knows about the scanned copy before any tool runs. */
+export interface ScanTarget {
+  stack: StackProfile;
+  totalBytes: number;
+}
 
 export interface ScanContext {
   /**
@@ -9,16 +19,22 @@ export interface ScanContext {
    * engine-owned folder that holds nothing else, so a tool that looks for config files there never finds the repo's.
    */
   sourceDir: string;
+  /** Absolute path of the same copy, to recognise it in the output of a tool that prints absolute paths. */
+  sourceRoot: string;
   /** Absolute path the tool must write its report to. It is outside the scanned copy and new for every attempt. */
   reportPath: string;
 }
+
+/** What an exit code of a tool means. With `read: false` the report is never opened and `note` says what went wrong. */
+export type ExitCodeMeaning = { read: true } | { read: false; note: string; retry: boolean };
 
 /** A command for a sandbox to run. `argv` is never passed through a shell. */
 export interface CommandSpec {
   argv: readonly [string, ...string[]];
   timeoutMs: number;
   reportPath: string;
-  successExitCodes: readonly number[];
+  /** A code that is not listed is a crash: it fails the attempt and is tried once more. */
+  exitCodes: Readonly<Record<number, ExitCodeMeaning>>;
 }
 
 export interface CommandOutput {
@@ -28,14 +44,35 @@ export interface CommandOutput {
   report: string;
 }
 
-export interface RuleMeta {
-  category: Category;
-  severity: Severity;
-  confidence: Confidence;
-  titleTh: string;
-  impactTh: string;
-  /** Needed to merge the same problem reported by different tools. */
-  cwe?: string;
+/** One result of a report. `path` is relative to the scanned root. */
+export interface ScanResult {
+  ruleId: string;
+  path: string;
+  /** The SARIF property bag that `toSarif` left on the result. Empty when it left none. */
+  properties: Record<string, unknown>;
+}
+
+/**
+ * What a result means. `cwe` is needed to merge the same problem reported by different tools.
+ *
+ * Core checks every value against this schema, because an adapter can build it from the report and so from scanned
+ * content. It is strict: an adapter must not set a field that core owns, such as the fingerprint.
+ */
+export const ruleMetaSchema = findingSchema.options[0].pick({
+  category: true,
+  severity: true,
+  confidence: true,
+  titleTh: true,
+  impactTh: true,
+  cwe: true,
+  package: true,
+});
+export type RuleMeta = z.infer<typeof ruleMetaSchema>;
+
+/** What a readable report did not cover. "failed" keeps the findings but makes the scan incomplete. */
+export interface Coverage {
+  status: "ok" | "failed";
+  note: string;
 }
 
 /** Describes how to run one tool and read its output. An adapter never performs any work itself. */
@@ -47,11 +84,13 @@ export interface ScannerAdapter {
   category: Category;
   /** The pinned version, also recorded when the tool never started. */
   toolVersion: string;
-  appliesTo(stack: StackProfile): boolean;
+  /** Ecosystems whose dependencies the tool checks. Empty for a tool that does not look at dependencies. */
+  ecosystems: readonly Ecosystem[];
+  appliesTo(target: ScanTarget): boolean;
   command(context: ScanContext): CommandSpec;
-  /** Returns SARIF. File paths stay as the tool printed them, relative to its working directory. */
-  toSarif(output: CommandOutput): unknown;
-  describe(ruleId: string): RuleMeta;
-  /** What a successful run still did not check, when the tool reveals it. */
-  coverageNote?(output: CommandOutput, scannedBytes: number): string | undefined;
+  /** Returns SARIF. Every file path must start with `sourceDir`, as a tool prints it when it scans that folder. */
+  toSarif(output: CommandOutput, context: ScanContext): unknown;
+  describe(result: ScanResult): RuleMeta;
+  /** What a run with a readable report still did not check, when the tool reveals it. */
+  coverage?(output: CommandOutput, target: ScanTarget, context: ScanContext): Coverage | undefined;
 }

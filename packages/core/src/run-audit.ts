@@ -12,7 +12,7 @@ import { groupFindings } from "./dedup.ts";
 import { createFingerprinter } from "./fingerprint.ts";
 import type { AuditPorts, CommandOutcome } from "./ports.ts";
 import { compareFindings, normalizeSarif, type RawFinding } from "./sarif.ts";
-import type { CommandOutput, ScannerAdapter } from "./scanner.ts";
+import type { CommandOutput, CommandSpec, ScannerAdapter, ScanTarget } from "./scanner.ts";
 import { scoreFindings } from "./scoring.ts";
 import { detectStack } from "./stack.ts";
 
@@ -26,9 +26,23 @@ export interface AuditRequest {
   maxMinutes?: number;
 }
 
-type Attempt =
-  | { status: "ok"; findings: RawFinding[]; note: string | undefined }
-  | { status: "failed" | "timeout"; note: string; canRetry: boolean };
+/** What every stage of one audit shares. */
+interface Audit {
+  ports: AuditPorts;
+  target: ScanTarget;
+  files: ReadonlySet<string>;
+  deadline: number;
+}
+
+interface Attempt {
+  status: "ok" | "failed" | "timeout";
+  findings: RawFinding[];
+  note: string | undefined;
+  canRetry: boolean;
+}
+
+const failed = (note: string, canRetry: boolean): Attempt => ({ status: "failed", findings: [], note, canRetry });
+const timedOut = (note: string): Attempt => ({ status: "timeout", findings: [], note, canRetry: false });
 
 /** Runs every scanner that applies and returns a validated result. A scanner that fails never fails the audit. */
 export async function runAudit(
@@ -37,12 +51,17 @@ export async function runAudit(
   ports: AuditPorts,
 ): Promise<AuditResultV1> {
   const startedAt = ports.now();
-  const deadline = startedAt + (request.maxMinutes ?? Number.POSITIVE_INFINITY) * 60_000;
   const stack = await detectStack(ports.workspace);
+  const audit: Audit = {
+    ports,
+    target: { stack, totalBytes: ports.workspace.totalBytes },
+    files: new Set(ports.workspace.files),
+    deadline: startedAt + (request.maxMinutes ?? Number.POSITIVE_INFINITY) * 60_000,
+  };
 
   const runs = await Promise.all(
     adapters.map(async (adapter) => {
-      if (adapter.appliesTo(stack)) return { adapter, ...(await runStage(adapter, ports, deadline)) };
+      if (adapter.appliesTo(audit.target)) return { adapter, ...(await runStage(adapter, audit)) };
       const stage = stageRun(adapter, "skipped", 0, "The scanner does not apply to this stack.");
       return { adapter, stage, findings: [] };
     }),
@@ -74,69 +93,63 @@ export async function runAudit(
   } satisfies AuditResultV1);
 }
 
-async function runStage(
-  adapter: ScannerAdapter,
-  ports: AuditPorts,
-  deadline: number,
-): Promise<{ stage: StageRun; findings: RawFinding[] }> {
+async function runStage(adapter: ScannerAdapter, audit: Audit): Promise<{ stage: StageRun; findings: RawFinding[] }> {
+  const { ports } = audit;
   const startedAt = ports.now();
   ports.log(`${adapter.stage}: started`);
-  let attempt = await runAttempt(adapter, ports, deadline, 1);
-  if (attempt.status !== "ok" && attempt.canRetry) {
+  let attempt = await runAttempt(adapter, audit, 1);
+  if (attempt.canRetry) {
     ports.log(`${adapter.stage}: failed, trying once more`);
-    attempt = await runAttempt(adapter, ports, deadline, 2);
+    attempt = await runAttempt(adapter, audit, 2);
   }
-  const notes = [attempt.note, ports.workspace.coverageNote].filter((note) => note !== undefined);
+  // A stage that is not ok must say why, or the result would be invalid. An adapter can return an empty note.
+  const reason = attempt.note?.trim() || (attempt.status === "ok" ? undefined : "The scanner gave no reason.");
+  const notes = [reason, ports.workspace.coverageNote].filter((note) => note !== undefined);
   const stage = stageRun(adapter, attempt.status, ports.now() - startedAt, notes.join(" "));
   ports.log(`${adapter.stage}: ${attempt.status}`);
-  return { stage, findings: attempt.status === "ok" ? attempt.findings : [] };
+  return { stage, findings: attempt.findings };
 }
 
-async function runAttempt(
-  adapter: ScannerAdapter,
-  ports: AuditPorts,
-  deadline: number,
-  number: number,
-): Promise<Attempt> {
-  const { sourceDir, reportDir, totalBytes } = ports.workspace;
-  const spec = adapter.command({ sourceDir, reportPath: `${reportDir}/${adapter.id}-${number}.sarif` });
+async function runAttempt(adapter: ScannerAdapter, audit: Audit, number: number): Promise<Attempt> {
+  const { ports, target, files, deadline } = audit;
+  const { sourceDir, sourceRoot, reportDir } = ports.workspace;
+  const context = { sourceDir, sourceRoot, reportPath: `${reportDir}/${adapter.id}-${number}.sarif` };
+  const spec = adapter.command(context);
   const timeoutMs = Math.min(spec.timeoutMs, deadline - ports.now());
-  if (timeoutMs <= 0) return { status: "timeout", note: "The time budget ran out before the scan.", canRetry: false };
+  if (timeoutMs <= 0) return timedOut("The time budget ran out before the scan.");
 
   const outcome = await ports.runCommand({ ...spec, timeoutMs });
-  const output = readOutcome(outcome, spec.successExitCodes, timeoutMs);
+  const output = readOutcome(outcome, spec.exitCodes, timeoutMs);
   if ("status" in output) return output;
   try {
-    const findings = normalizeSarif(adapter.toSarif(output), adapter, sourceDir);
-    return { status: "ok", findings, note: adapter.coverageNote?.(output, totalBytes) };
+    const findings = normalizeSarif(adapter.toSarif(output, context), adapter, sourceDir, files);
+    const coverage = adapter.coverage?.(output, target, context);
+    // A second run would leave the same gap, and what was found is still true.
+    return { status: coverage?.status ?? "ok", findings, note: coverage?.note, canRetry: false };
   } catch {
     // The error text is left out: it can quote the report, which comes from scanned content.
-    return { status: "failed", note: "The scanner wrote a report that could not be read.", canRetry: true };
+    return failed("The scanner wrote a report that could not be read.", true);
   }
 }
 
 function readOutcome(
   outcome: CommandOutcome,
-  successExitCodes: readonly number[],
+  exitCodes: CommandSpec["exitCodes"],
   timeoutMs: number,
-): CommandOutput | Extract<Attempt, { canRetry: boolean }> {
+): CommandOutput | Attempt {
   switch (outcome.status) {
     case "timeout":
-      return {
-        status: "timeout",
-        note: `The scanner was stopped after ${Math.round(timeoutMs / 1000)} seconds.`,
-        canRetry: false,
-      };
+      return timedOut(`The scanner was stopped after ${Math.round(timeoutMs / 1000)} seconds.`);
     case "not-found":
-      return { status: "failed", note: "The scanner is not installed.", canRetry: false };
+      return failed("The scanner is not installed.", false);
     case "failed":
-      return { status: "failed", note: outcome.reason, canRetry: true };
+      return failed(outcome.reason, true);
     case "exited": {
       const { exitCode, stdout, stderr, report } = outcome;
-      if (!successExitCodes.includes(exitCode)) {
-        return { status: "failed", note: `The scanner stopped with exit code ${exitCode}.`, canRetry: true };
-      }
-      if (report === undefined) return { status: "failed", note: "The scanner wrote no report.", canRetry: true };
+      const meaning = exitCodes[exitCode];
+      if (meaning === undefined) return failed(`The scanner stopped with exit code ${exitCode}.`, true);
+      if (!meaning.read) return failed(meaning.note, meaning.retry);
+      if (report === undefined) return failed("The scanner wrote no report.", true);
       return { exitCode, stdout, stderr, report };
     }
   }

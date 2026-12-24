@@ -11,7 +11,8 @@ const running = new Set<number>();
 /** Runs one tool without a shell, with no host environment except PATH, and kills everything it started on timeout. */
 export async function runCommand(spec: CommandSpec, cwd: string, home: string): Promise<CommandOutcome> {
   const outcome = await runProcess(spec, cwd, home);
-  if (outcome.status !== "exited") return outcome;
+  // Any other exit code decides the outcome by itself, whatever the tool left in the report.
+  if (outcome.status !== "exited" || !spec.exitCodes[outcome.exitCode]?.read) return outcome;
   const info = await lstat(spec.reportPath).catch(() => undefined);
   if (!info?.isFile()) return outcome;
   if (info.size > MAX_REPORT_BYTES) return { status: "failed", reason: "The scanner report is too large to read." };

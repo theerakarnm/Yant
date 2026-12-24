@@ -1,6 +1,5 @@
-import { relativePathSchema } from "@yant/contracts";
 import { z } from "zod";
-import type { RuleMeta, ScannerAdapter } from "./scanner.ts";
+import { type RuleMeta, ruleMetaSchema, type ScannerAdapter } from "./scanner.ts";
 
 // Only the fields the engine reads. Tools add many more, so unknown keys are ignored here.
 const sarifSchema = z.object({
@@ -24,6 +23,7 @@ const sarifSchema = z.object({
               }),
             )
             .min(1),
+          properties: z.record(z.string(), z.unknown()).default({}),
         }),
       ),
     }),
@@ -49,25 +49,34 @@ export interface RawFinding {
 
 export const comparePositions = (a: Position, b: Position) => a.line - b.line || a.column - b.column;
 
-/** Validates tool output and turns it into findings sorted by place, because tools may report in random order. */
-export function normalizeSarif(sarif: unknown, adapter: ScannerAdapter, sourceDir: string): RawFinding[] {
+/**
+ * Validates tool output and turns it into findings sorted by place, because tools may report in random order.
+ * Throws on anything the final result could not hold, so bad output costs one stage and not the whole audit.
+ */
+export function normalizeSarif(
+  sarif: unknown,
+  adapter: ScannerAdapter,
+  sourceDir: string,
+  files: ReadonlySet<string>,
+): RawFinding[] {
   const findings = sarifSchema
     .parse(sarif)
     .runs.flatMap((run) => run.results)
-    .map((result): RawFinding => {
+    .map(({ ruleId, locations, properties }): RawFinding => {
       // The schema guarantees one location.
-      const { artifactLocation, region } = (result.locations[0] as (typeof result.locations)[number]).physicalLocation;
+      const { artifactLocation, region } = (locations[0] as (typeof locations)[number]).physicalLocation;
       const startLine = Math.max(region.startLine, 1); // Some rules match a whole file and report line 0.
       const start = { line: startLine, column: region.startColumn ?? 1 };
       const lastLine = Math.max(region.endLine ?? startLine, startLine);
       const end = { line: lastLine, column: region.endColumn ?? Number.POSITIVE_INFINITY };
       // SARIF end columns are exclusive: column 1 means the region stops at the end of the line before.
       const endLine = end.column === 1 && lastLine > startLine ? lastLine - 1 : lastLine;
+      const path = toScannedPath(artifactLocation.uri, sourceDir, files);
       return {
         tool: adapter.id,
-        ruleId: result.ruleId,
-        meta: adapter.describe(result.ruleId),
-        path: toScannedPath(artifactLocation.uri, sourceDir),
+        ruleId,
+        meta: ruleMetaSchema.parse(adapter.describe({ ruleId, path, properties })),
+        path,
         startLine,
         endLine,
         start,
@@ -90,8 +99,9 @@ export function compareFindings(a: RawFinding, b: RawFinding): number {
 // Not localeCompare: the order must be the same on every machine.
 const compareText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
-function toScannedPath(uri: string, sourceDir: string): string {
+function toScannedPath(uri: string, sourceDir: string, files: ReadonlySet<string>): string {
   const prefix = `${sourceDir}/`;
-  if (!uri.startsWith(prefix)) throw new Error("the report names a file outside the scanned copy");
-  return relativePathSchema.parse(uri.slice(prefix.length));
+  const path = uri.slice(prefix.length);
+  if (!uri.startsWith(prefix) || !files.has(path)) throw new Error("the report names a file outside the scanned copy");
+  return path;
 }

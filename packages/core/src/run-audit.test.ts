@@ -19,18 +19,20 @@ interface Hit {
   path?: string;
   /** startLine, startColumn, endLine, endColumn */
   at: [number, number, number, number];
+  properties?: unknown;
 }
 const sarif = (...hits: Hit[]) =>
   JSON.stringify({
     runs: [
       {
-        results: hits.map(({ rule = "rule-a", path = "a.ts", at: [startLine, startColumn, endLine, endColumn] }) => ({
+        results: hits.map(({ rule = "rule-a", path = "a.ts", at, properties }) => ({
           ruleId: rule,
+          properties,
           locations: [
             {
               physicalLocation: {
                 artifactLocation: { uri: `source/${path}` },
-                region: { startLine, startColumn, endLine, endColumn },
+                region: { startLine: at[0], startColumn: at[1], endLine: at[2], endColumn: at[3] },
               },
             },
           ],
@@ -52,8 +54,9 @@ function adapter(id = "tool-a", patch: Partial<ScannerAdapter> = {}, meta: Parti
     stage: `B2.${id}`,
     category: "security",
     toolVersion: "1.2.3",
+    ecosystems: [],
     appliesTo: () => true,
-    command: ({ reportPath }) => ({ argv: [id], timeoutMs: 180_000, reportPath, successExitCodes: [0] }),
+    command: ({ reportPath }) => ({ argv: [id], timeoutMs: 180_000, reportPath, exitCodes: { 0: { read: true } } }),
     toSarif: (output) => JSON.parse(output.report),
     describe: () => ({
       category: "security",
@@ -74,6 +77,7 @@ function setup(outcomes: Record<string, CommandOutcome[]>, files: Record<string,
   const ports: AuditPorts = {
     workspace: {
       sourceDir: "source",
+      sourceRoot: "/work/source",
       reportDir: "/reports",
       contentHash: "0".repeat(64),
       files: Object.keys(files),
@@ -146,14 +150,211 @@ describe("stages", () => {
   test("gaps are noted on an ok stage", async () => {
     const { ports } = setup({ "tool-a": [report(sarif())] });
     ports.workspace.coverageNote = "1 file left out.";
-    const result = await runAudit(request, [adapter("tool-a", { coverageNote: () => "Tool gap." })], ports);
+    const result = await runAudit(
+      request,
+      [adapter("tool-a", { coverage: () => ({ status: "ok", note: "Tool gap." }) })],
+      ports,
+    );
     expect(result.stages[0]).toMatchObject({ status: "ok", coverageNote: "Tool gap. 1 file left out." });
+  });
+});
+
+describe("the adapter interface", () => {
+  const withExitCodes = (exitCodes: CommandSpec["exitCodes"]) =>
+    adapter("tool-a", {
+      command: ({ reportPath }) => ({ argv: ["tool-a"], timeoutMs: 1000, reportPath, exitCodes }),
+    });
+
+  test.each([
+    ["without a retry", false, 1],
+    ["with a retry", true, 2],
+  ])("an exit code that means failure uses its own note, %s", async (_name, retry, attempts) => {
+    const { ports, calls } = setup({ "tool-a": [report(sarif(), 7), report(sarif(), 7)] });
+    const result = await runAudit(request, [withExitCodes({ 7: { read: false, note: "No input.", retry } })], ports);
+    expect(calls).toHaveLength(attempts);
+    expect(result.stages[0]).toMatchObject({ status: "failed", coverageNote: "No input." });
+  });
+
+  test("an exit code other than 0 can mean a readable report", async () => {
+    const { ports } = setup({ "tool-a": [report(sarif({ at: [1, 1, 1, 9] }), 1)] });
+    const result = await runAudit(request, [withExitCodes({ 1: { read: true } })], ports);
+    expect(result.stages[0]?.status).toBe("ok");
+    expect(result.findings).toHaveLength(1);
+  });
+
+  test("a failed coverage keeps the findings, is not retried and makes the scan incomplete", async () => {
+    const text = sarif({ at: [1, 1, 1, 9] });
+    const { ports, calls } = setup({ "tool-a": [report(text), report(text)] });
+    const partial = adapter("tool-a", { coverage: () => ({ status: "failed", note: "1 file not checked." }) });
+    const result = await runAudit(request, [partial], ports);
+    expect(calls).toHaveLength(1);
+    expect(result.stages[0]).toMatchObject({ status: "failed", coverageNote: "1 file not checked." });
+    expect(result.findings).toHaveLength(1);
+    expect(result.score.complete).toBe(false);
+  });
+
+  test("a failed coverage without findings is not a clean result", async () => {
+    const { ports } = setup({ "tool-a": [report(sarif())] });
+    const partial = adapter("tool-a", { coverage: () => ({ status: "failed", note: "1 file not checked." }) });
+    const { score } = await runAudit(request, [partial], ports);
+    expect(score).toMatchObject({ complete: false, light: null, categories: { security: null } });
+  });
+
+  test("every member receives what it needs", async () => {
+    const seen: Record<string, unknown> = {};
+    const spy = adapter("tool-a", {
+      appliesTo: (target) => {
+        seen.appliesTo = target;
+        return true;
+      },
+      command: (context) => {
+        seen.command = context;
+        return { argv: ["tool-a"], timeoutMs: 1000, reportPath: context.reportPath, exitCodes: { 0: { read: true } } };
+      },
+      toSarif: (output, context) => {
+        seen.toSarif = context;
+        return JSON.parse(output.report);
+      },
+      coverage: (_output, target, context) => {
+        seen.coverage = [target, context];
+        return undefined;
+      },
+    });
+    const { ports } = setup({ "tool-a": [report(sarif())] }, { "package.json": "{}" });
+    await runAudit(request, [spy], ports);
+    const context = { sourceDir: "source", sourceRoot: "/work/source", reportPath: "/reports/tool-a-1.sarif" };
+    const target = { stack: expect.objectContaining({ languages: ["javascript"] }), totalBytes: 10 };
+    expect(seen).toEqual({ appliesTo: target, command: context, toSarif: context, coverage: [target, context] });
+  });
+
+  test("describe receives the rule, the path in the repo and the properties of one result", async () => {
+    const seen: unknown[] = [];
+    const base = adapter();
+    const spy = adapter("tool-a", {
+      describe: (result) => {
+        seen.push(result);
+        return base.describe(result);
+      },
+    });
+    const hits: Hit[] = [
+      { at: [1, 1, 1, 9], properties: { level: "low" } },
+      { rule: "rule-b", at: [2, 1, 2, 9] },
+    ];
+    await runAudit(request, [spy], setup({ "tool-a": [report(sarif(...hits))] }).ports);
+    expect(seen).toEqual([
+      { ruleId: "rule-a", path: "a.ts", properties: { level: "low" } },
+      { ruleId: "rule-b", path: "a.ts", properties: {} },
+    ]);
+  });
+
+  test("the most serious result of a merged finding gives its package and text", async () => {
+    const packageOf = (version: string) => ({
+      ecosystem: "npm",
+      name: "a",
+      version,
+      cves: [],
+      developmentOnly: false,
+    });
+    const describe: ScannerAdapter["describe"] = ({ ruleId }) => ({
+      category: "security",
+      severity: ruleId === "rule-b" ? "critical" : "low",
+      confidence: "high",
+      titleTh: `title of ${ruleId}`,
+      impactTh: `impact of ${ruleId}`,
+      package: packageOf(ruleId),
+    });
+    const hits: Hit[] = [{ at: [1, 1, 1, 9] }, { rule: "rule-b", at: [1, 1, 1, 9] }];
+    const { ports } = setup({ "tool-a": [report(sarif(...hits))] });
+    const { findings } = await runAudit(request, [adapter("tool-a", { describe })], ports);
+    expect(findings).toHaveLength(1);
+    expect(findings[0]).toMatchObject({
+      severity: "critical",
+      titleTh: "title of rule-b",
+      impactTh: "impact of rule-b",
+      package: packageOf("rule-b"),
+    });
+  });
+});
+
+// An adapter builds its answers from the report, so a hostile repo can shape them. The worst it may cost is one stage.
+describe("bad adapter output fails one stage only", () => {
+  const auditWith = async (bad: ScannerAdapter, text = sarif({ at: [1, 1, 1, 9] })) => {
+    const { ports } = setup({
+      "tool-a": [report(text), report(text)],
+      "tool-b": [report(sarif({ rule: "rule-b", at: [1, 1, 1, 9] }))],
+    });
+    const result = await runAudit(request, [bad, adapter("tool-b")], ports);
+    expect(result.stages.map((stage) => stage.status)).toEqual(["failed", "ok"]);
+    expect(result.findings.map((finding) => finding.sources)).toEqual([[{ tool: "tool-b", ruleId: "rule-b" }]]);
+    expect(result.score.complete).toBe(false);
+    return result;
+  };
+  const validPackage = { ecosystem: "npm", name: "a", version: "1", cves: [], developmentOnly: false };
+
+  test.each([
+    ["a package name with a control character", { package: { ...validPackage, name: "a\u001b[2J" } }],
+    ["a package name that is too long", { package: { ...validPackage, name: "a".repeat(215) } }],
+    ["a package with an empty version", { package: { ...validPackage, version: "" } }],
+    ["a package without a name", { package: { ...validPackage, name: undefined } }],
+    ["a package with an unknown field", { package: { ...validPackage, extra: 1 } }],
+    ["a package that is null", { package: null }],
+    ["an empty title", { titleTh: "" }],
+    ["an empty impact", { impactTh: "" }],
+    ["a malformed CWE", { cwe: "798" }],
+    ["an unknown severity", { severity: "urgent" }],
+    ["its own fingerprint", { fingerprint: "forged" }],
+    ["its own id", { id: "forged" }],
+    ["its own status", { status: "fixed" }],
+  ])("describe returns %s", async (_name, patch) => {
+    const result = await auditWith(adapter("tool-a", {}, patch as Partial<RuleMeta>));
+    expect(JSON.stringify(result)).not.toContain("forged");
+  });
+
+  test("describe throws", async () => {
+    const describe = () => {
+      throw new Error("text from the repo");
+    };
+    expect(JSON.stringify(await auditWith(adapter("tool-a", { describe })))).not.toContain("text from the repo");
+  });
+
+  test.each([
+    ["that does not exist", "missing.ts"],
+    ["that is a folder", ""],
+    ["written in another way", "./a.ts"],
+    ["with an encoded name", "%61.ts"],
+  ])("a path %s", async (_name, path) => {
+    await auditWith(adapter(), sarif({ path, at: [1, 1, 1, 9] }));
+  });
+
+  test.each([
+    ["null", null],
+    ["a list", [1]],
+    ["text", "x"],
+  ])("properties that are %s", async (_name, properties) => {
+    await auditWith(adapter(), sarif({ at: [1, 1, 1, 9], properties }));
+  });
+
+  test.each(["", " \n"])("an exit code with the empty note %j", async (note) => {
+    const command: ScannerAdapter["command"] = ({ reportPath }) => ({
+      argv: ["tool-a"],
+      timeoutMs: 1000,
+      reportPath,
+      exitCodes: { 0: { read: false, note, retry: false } },
+    });
+    const result = await auditWith(adapter("tool-a", { command }));
+    expect(result.stages[0]?.coverageNote).toBe("The scanner gave no reason.");
+  });
+
+  test("a failed coverage with an empty note", async () => {
+    const result = await auditWith(adapter("tool-a", { coverage: () => ({ status: "failed", note: "" }) }), sarif());
+    expect(result.stages[0]?.coverageNote).toBe("The scanner gave no reason.");
   });
 });
 
 describe("dedup", () => {
   const audit = async (outcomes: Record<string, string>, adapters: ScannerAdapter[]) => {
-    const { ports } = setup(Object.fromEntries(Object.entries(outcomes).map(([id, text]) => [id, [report(text)]])));
+    const reports = Object.fromEntries(Object.entries(outcomes).map(([id, text]) => [id, [report(text)]]));
+    const { ports } = setup(reports, { "a.ts": "", "b.ts": "" });
     return runAudit(request, adapters, ports);
   };
 
