@@ -1,0 +1,13 @@
+{
+  "name": "@yant/scanner-osv",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@yant/core": "workspace:*",
+    "zod": "^4.3.6"
+  }
+}
