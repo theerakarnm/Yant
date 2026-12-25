@@ -31,14 +31,16 @@ export function hasNpmDependencies(target: Dependencies): boolean {
  * Compares the repo with the lockfiles in the report, because the exit code does not tell. The tool skips a lockfile it
  * cannot read, and still exits like after a complete scan when it finds a vulnerable package in another one.
  */
-export function findGaps(target: Dependencies, { lockfiles, leftOut }: Report): Coverage | undefined {
+export function findGaps(target: Dependencies, { lockfiles, packageGaps }: Report): Coverage | undefined {
   const paths = findUncoveredFiles(target, lockfiles);
-  const gaps = [
-    ...(paths.length === 0 ? [] : [`${paths.length} file(s) without a readable lockfile: ${namePaths(paths)}.`]),
-    ...(leftOut === 0 ? [] : [`${leftOut} package(s) with an invalid name or version were left out.`]),
-  ];
-  if (gaps.length === 0) return undefined;
-  return { status: "failed", note: gaps.map((gap) => `Dependencies were not fully checked: ${gap}`).join(" ") };
+  const notes = [
+    { count: paths.length, gap: `file(s) without a readable lockfile: ${namePaths(paths)}.` },
+    { count: packageGaps.invalid, gap: "package(s) with an invalid name or version were left out." },
+    { count: packageGaps.git, gap: "git package(s) cannot be checked offline." },
+  ]
+    .filter(({ count }) => count > 0)
+    .map(({ count, gap }) => `Dependencies were not fully checked: ${count} ${gap}`);
+  return notes.length === 0 ? undefined : { status: "failed", note: notes.join(" ") };
 }
 
 function findUncoveredFiles(target: Dependencies, read: Report["lockfiles"]): string[] {
