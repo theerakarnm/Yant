@@ -86,6 +86,7 @@ Root owns that folder, so a scan cannot change what it is compared with.
 
 - `bun run image:scan` reuses a cached download, which can be old. It can even be older than the one from the last `image:scan:fresh`.
 - `bun run image:scan:fresh` always downloads again. `bun run test:image` asks for it when the database is more than 7 days old.
+- The `nightly` workflow builds with a fresh database and tests that image. It pushes no image, so it proves that a fresh build works but refreshes nothing for users.
 - The licence of the database and the attribution it needs must be settled before the image goes to any registry.
 
 **Data root.** It is `YANT_DATA_DIR`, or `.yant/data` in the home folder when the variable is missing or empty.
