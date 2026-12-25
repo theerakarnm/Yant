@@ -61,7 +61,7 @@ For stronger isolation use the image with `--network none`.
 ## Scanner data
 
 Some tools compare the code with data that has to be installed first, such as a vulnerability database.
-No adapter needs any today, and the image contains none.
+The `yant-scan` image contains osv-scanner and the npm vulnerability database for it, but no adapter uses them yet.
 
 An adapter names its data with `dataId`.
 The sandbox looks for `<data root>/<dataId>/data.json`:
@@ -76,6 +76,17 @@ The sandbox looks for `<data root>/<dataId>/data.json`:
 - When the file is missing or not valid, the stage is `failed` and the tool never starts. A lookup that crashes has the same effect.
 - A skipped stage looks nothing up.
 - `sha256` and `bytes` are checked for their form only. The engine does not compare them with the installed files.
+
+**The npm vulnerability database.** `bun run osv:db` downloads it from [OSV](https://osv.dev) into `<data root>/osv-npm`, about 226 MB.
+`publishedAt` is the date the server gives for the file.
+The script replaces an installed database only after the size, the checksum and the end of the zip are right.
+
+The image build runs the same script and puts the result in `/opt/yant/data`, which is the data root there.
+Root owns that folder, so a scan cannot change what it is compared with.
+
+- `bun run image:scan` reuses a cached download, which can be old. It can even be older than the one from the last `image:scan:fresh`.
+- `bun run image:scan:fresh` always downloads again. `bun run test:image` asks for it when the database is more than 7 days old.
+- The licence of the database and the attribution it needs must be settled before the image goes to any registry.
 
 **Data root.** It is `YANT_DATA_DIR`, or `.yant/data` in the home folder when the variable is missing or empty.
 A relative path is an input error with exit code 2.

@@ -1,28 +1,10 @@
 // Needs an image built with "bun run image:scan" and gitleaks on PATH. Not part of "bun run check".
-import { afterAll, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { join } from "node:path";
-import {
-  comparable,
-  fakeGithubToken,
-  makeStore,
-  readResult,
-  run,
-  scan,
-  setUpScans,
-  snapshot,
-} from "../../apps/cli/test/helpers.ts";
+import { comparable, fakeGithubToken, makeStore, readResult, scan, snapshot } from "../../apps/cli/test/helpers.ts";
+import { container, osvScan, packageLock, packagesByPath, setUpContainers } from "./helpers.mts";
 
-const engine = process.env.CONTAINER_ENGINE ?? "docker";
-const names: string[] = [];
-function container(...args: string[]) {
-  const name = `yant-image-test-${process.pid}-${names.length}`;
-  names.push(name);
-  const flags = ["--rm", "--name", name, "--platform", "linux/amd64", "--network", "none", "--ulimit", "core=0"];
-  return run([engine, "run", ...flags, ...args]);
-}
-// A container outlives a test that times out.
-afterAll(() => run([engine, "rm", "--force", ...names], { cwd: import.meta.dir }));
-setUpScans();
+setUpContainers();
 
 test("without network the image finds the same as the CLI", async () => {
   const token = fakeGithubToken();
@@ -55,5 +37,55 @@ test("the image does not run as root and holds only what the runner needs", asyn
   expect(exitCode).toBe(0);
   expect(stdout.split("\n")[0]).toBe("1000");
   expect(stdout).toContain("zod@");
-  for (const unwanted of ["site", "astro", "typescript", ".test.ts"]) expect(stdout).not.toContain(unwanted);
+  for (const unwanted of ["site", "scripts", "astro", "typescript", ".test.ts"]) expect(stdout).not.toContain(unwanted);
 }, 120_000);
+
+const DATABASE = "/opt/yant/data/osv-npm";
+const inShell = (script: string) => container("--entrypoint", "sh", "yant-scan", "-c", script);
+
+// Without --read-only, or every write would fail whoever owns the files. The same command first runs on a folder of
+// the user, which proves that only the owner of the database stops it.
+test.each([
+  ["overwrite the metadata", "echo x >> osv-npm/data.json"],
+  ["overwrite the archive", "echo x >> osv-npm/osv-scalibr/npm/all.zip"],
+  ["delete a file", "rm -f osv-npm/data.json"],
+  ["create a file", "touch osv-npm/new"],
+  ["create a file in the data folder itself", "touch new"],
+  ["rename a file", "mv osv-npm/data.json osv-npm/moved"],
+  ["rename the data folder itself", 'mv "$PWD" "$PWD-moved"'],
+])(
+  "the runner cannot %s",
+  async (_name, command) => {
+    const files = "mkdir -p osv-npm/osv-scalibr/npm && touch osv-npm/data.json osv-npm/osv-scalibr/npm/all.zip";
+    const control = `mkdir /tmp/data && cd /tmp/data && ${files} && ${command}`;
+    const { exitCode, stdout, stderr } = await inShell(
+      `id -u; ${control} && cd /opt/yant/data && echo ready && ${command}`,
+    );
+    expect(stdout, stderr).toBe("1000\nready\n");
+    expect(exitCode).not.toBe(0);
+    expect(stderr).toContain("Permission denied");
+  },
+  120_000,
+);
+
+test("the metadata describes the database in the image", async () => {
+  const zip = `${DATABASE}/osv-scalibr/npm/all.zip`;
+  const { stdout, stderr } = await inShell(`cat ${DATABASE}/data.json && echo && sha256sum < ${zip} && wc -c < ${zip}`);
+  const [metadata = "", checksum, bytes] = stdout.split("\n");
+  expect(JSON.parse(metadata), stderr).toMatchObject({ sha256: checksum?.slice(0, 64), bytes: Number(bytes) });
+}, 120_000);
+
+test("the database is at most 7 days old", async () => {
+  const { stdout } = await inShell(`cat ${DATABASE}/data.json`);
+  const days = (Date.now() - Date.parse(JSON.parse(stdout).publishedAt)) / 86_400_000;
+  expect(days, 'The database is too old. Run "bun run image:scan:fresh".').toBeLessThanOrEqual(7);
+}, 120_000);
+
+// The tool reads the whole database, which takes about 8 seconds, and 2 minutes when amd64 is emulated.
+test("without network the database in the image knows a real vulnerability", async () => {
+  const files = { "package-lock.json": packageLock(3, { lodash: { version: "4.17.15" } }) };
+  const { exitCode, stderr, report } = await osvScan({ files });
+  expect(exitCode, stderr).toBe(1);
+  const [lodash] = packagesByPath(report)["/work/source/package-lock.json"] ?? [];
+  expect(lodash?.groups?.flatMap((group) => group.ids)).toContain("GHSA-35jh-r3h4-6jhm");
+}, 300_000);
