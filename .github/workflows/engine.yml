@@ -7,6 +7,7 @@ on:
       - ".dockerignore"
       - ".githooks/**"
       - ".github/workflows/engine.yml"
+      - ".github/workflows/nightly.yml"
       - "apps/cli/**"
       - "apps/runner/**"
       - "biome.json"
@@ -19,6 +20,12 @@ on:
       - "tsconfig*"
   pull_request:
     paths: *engine-paths
+  workflow_call:
+    inputs:
+      fresh-database:
+        description: Download the vulnerability database again instead of using a cached one
+        type: boolean
+        required: true
 
 permissions:
   contents: read
@@ -53,6 +60,6 @@ jobs:
       - run: bun run check
       - name: Import the packed packages in plain Node
         run: bun run build:engine && bun run test:packed
-      - run: bun run image:scan
+      - run: bun run ${{ inputs.fresh-database && 'image:scan:fresh' || 'image:scan' }}
       - name: Test the image without network
         run: bun run test:image
