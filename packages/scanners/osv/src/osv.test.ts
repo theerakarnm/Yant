@@ -527,6 +527,87 @@ describe.skipIf(skipOsv).each<[string, string, GitLockfile, 0 | 127]>([
   });
 });
 
+describe.skipIf(skipOsv)("TEST-21 / AC-21: packages without a version in package-lock.json", () => {
+  const NOTE = "Dependencies were not fully checked: 1 registry package(s) without a version cannot be checked.";
+  const REGISTRY = {
+    "node_modules/no-version": { resolved: "https://registry.npmjs.org/no-version/-/no-version.tgz" },
+  };
+  const LOCAL = {
+    "packages/a": { name: "member-a" },
+    "node_modules/member-a": { resolved: "packages/a", link: true },
+    "packages/b": { name: "@yant-fixture/member-b", dependencies: { "member-a": "*" } },
+    "node_modules/@yant-fixture/member-b": { resolved: "packages/b", link: true },
+    "../linked": { name: "file-link" },
+    "node_modules/file-link": { resolved: "../linked", link: true },
+    "node_modules/file-tarball": { resolved: "file:vendor/file-tarball.tgz" },
+  };
+  const LOCAL_NAMES = ["@yant-fixture/member-b", "file-link", "file-tarball", "member-a"];
+  const lockOf = (packages: Record<string, unknown>) =>
+    JSON.stringify({
+      lockfileVersion: 3,
+      packages: { "": { name: "yant-fixture-app", workspaces: ["packages/*"] }, ...packages },
+    });
+  const monorepo = (packages: Record<string, unknown>): Files => ({
+    "package.json": manifest({ workspaces: ["packages/*"] }),
+    "package-lock.json": lockOf(packages),
+    "packages/a/package.json": JSON.stringify({ name: "member-a" }),
+    "packages/b/package.json": JSON.stringify({
+      name: "@yant-fixture/member-b",
+      dependencies: { "member-a": "*" },
+    }),
+  });
+  const versionless = (report: string | undefined) =>
+    parseRaw(report)
+      .results.flatMap(({ packages }) => packages)
+      .filter((entry) => entry.package.version === "")
+      .map((entry) => entry.package.name)
+      .sort();
+
+  test.each<[string, string]>([
+    ["3", lockOf(REGISTRY)],
+    ["1", JSON.stringify({ lockfileVersion: 1, dependencies: { "no-version": {} } })],
+  ])("a registry package in lockfileVersion %s fails the stage", async (_name, lockfile) => {
+    const { stage, exitCodes, score } = await audit({ "package-lock.json": lockfile });
+    expect(exitCodes).toEqual([0]);
+    expect(stage).toMatchObject({ status: "failed", coverageNote: NOTE });
+    expect(score).toMatchObject({ complete: false, light: null });
+  });
+
+  test("a registry package next to a vulnerable one keeps the finding", async () => {
+    const lockfile = lockOf({ ...REGISTRY, [`node_modules/${CRITICAL}`]: { version: "1.0.0" } });
+    const { stage, findings, exitCodes } = await audit({ "package-lock.json": lockfile });
+    expect(exitCodes).toEqual([1]);
+    expect(stage).toMatchObject({ status: "failed", coverageNote: NOTE });
+    expect(findings).toMatchObject([{ package: { name: CRITICAL } }]);
+  });
+
+  test("workspace members and file: packages next to a registry package are not counted", async () => {
+    const { stage, reports } = await audit(monorepo({ ...LOCAL, ...REGISTRY }));
+    // Without this half the test could pass because the tool left them out of the report.
+    expect(versionless(reports[0])).toEqual([...LOCAL_NAMES, "no-version"].sort());
+    expect(stage).toMatchObject({ status: "failed", coverageNote: NOTE });
+  });
+
+  test("a monorepo with nothing but workspace members and file: packages stays ok", async () => {
+    const { stage, reports, score } = await audit(monorepo(LOCAL));
+    expect(versionless(reports[0])).toEqual(LOCAL_NAMES);
+    expect(stage?.status).toBe("ok");
+    expect(stage?.coverageNote).toBeUndefined();
+    expect(score).toMatchObject({ complete: true, light: "green" });
+  });
+
+  test("a name cannot pass for the source of the package", async () => {
+    const lockfile = lockOf({
+      "node_modules/a?source=LOCAL": REGISTRY["node_modules/no-version"],
+      "node_modules/b?source=PUBLIC_REGISTRY": { resolved: "file:vendor/b.tgz" },
+      "node_modules/c#?source=PUBLIC_REGISTRY&source=PUBLIC_REGISTRY": { resolved: "file:vendor/c.tgz" },
+    });
+    const { stage, reports } = await audit({ "package-lock.json": lockfile });
+    expect(versionless(reports[0])).toHaveLength(3);
+    expect(stage).toMatchObject({ status: "failed", coverageNote: NOTE });
+  });
+});
+
 describe.skipIf(skipOsv)("a repo cannot change its own scan", () => {
   const ignoreAll = "[[PackageOverrides]]\nignore = true\n";
   const injected = JSON.stringify({

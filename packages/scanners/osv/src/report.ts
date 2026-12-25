@@ -34,8 +34,13 @@ const aliasGroupSchema = z.object({
 });
 const reportedPackageSchema = z
   .object({
-    // Any other ecosystem could be one that nobody checked, so it must not pass as an npm package.
-    package: z.object({ name: z.string(), version: z.string(), ecosystem: z.enum(["npm", "GIT"]) }),
+    package: z.object({
+      name: z.string(),
+      version: z.string(),
+      // Any other ecosystem could be one that nobody checked, so it must not pass as an npm package.
+      ecosystem: z.enum(["npm", "GIT"]),
+      purl: z.string().catch(""),
+    }),
     dependency_groups: z.array(z.string()).catch([]),
     // The tool leaves out both for a package without a known problem.
     groups: z.array(aliasGroupSchema).default([]),
@@ -66,10 +71,11 @@ export interface VulnerablePackage {
 
 interface MergedPackage extends VulnerablePackage {
   isGit: boolean;
+  lacksVersion: boolean;
 }
 
 /** Why a package was not checked, or not shown. */
-type PackageGap = "git" | "invalid";
+type PackageGap = "git" | "invalid" | "versionless";
 
 export interface Report {
   /** Every lockfile the tool could read, relative to the scanned root. */
@@ -87,7 +93,7 @@ export function readReport({ report }: CommandOutput, { sourceRoot }: ScanContex
     const lockfile = toRelativePath(source.path, sourceRoot);
     lockfiles.add(lockfile);
     for (const entry of packages) {
-      const { name, version, ecosystem } = entry.package;
+      const { name, version, ecosystem, purl } = entry.package;
       const key = JSON.stringify([lockfile, name, version]);
       const earlier = merged.get(key);
       const advisories = new Map(earlier?.advisories);
@@ -100,6 +106,7 @@ export function readReport({ report }: CommandOutput, { sourceRoot }: ScanContex
         groups: withoutRepeats([...(earlier?.groups ?? []), ...entry.groups]),
         advisories,
         isGit: (earlier?.isGit ?? false) || ecosystem === "GIT",
+        lacksVersion: (earlier?.lacksVersion ?? false) || (version === "" && mayBeFromRegistry(purl)),
       });
     }
   }
@@ -109,18 +116,30 @@ export function readReport({ report }: CommandOutput, { sourceRoot }: ScanContex
   return {
     lockfiles,
     vulnerable: packages.filter((found) => found.groups.length > 0 && fitsResult(found)),
-    packageGaps: { git: count("git"), invalid: count("invalid") },
+    packageGaps: { git: count("git"), invalid: count("invalid"), versionless: count("versionless") },
   };
 }
 
 function findPackageGap(found: MergedPackage): PackageGap | undefined {
   if (found.isGit) return "git";
   if (found.groups.length > 0 && !fitsResult(found)) return "invalid";
-  return undefined;
+  return found.lacksVersion ? "versionless" : undefined;
 }
 
 const fitsResult = ({ name, version }: VulnerablePackage) =>
   packageNameSchema.safeParse(name).success && packageVersionSchema.safeParse(version).success;
+
+// The tool encodes "?" and "#" in a name, so a purl with more of them than the syntax needs is not from the tool.
+const NPM_PURL = /^pkg:npm\/[^?#]+(?:\?([^?#]+))?(?:#[^?#]*)?$/;
+
+/** True for a purl that cannot be read too, because its package would pass as a local one otherwise. */
+function mayBeFromRegistry(purl: string): boolean {
+  const [match, qualifiers] = NPM_PURL.exec(purl) ?? [];
+  if (match === undefined) return true;
+  return [...new URLSearchParams(qualifiers)].some(
+    ([key, value]) => key.toLowerCase() === "source" && value === "PUBLIC_REGISTRY",
+  );
+}
 
 function toRelativePath(path: string, sourceRoot: string): string {
   const prefix = `${sourceRoot}/`;
