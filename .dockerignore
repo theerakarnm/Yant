@@ -1,9 +1,10 @@
-# The scan image gets the engine sources and nothing else.
+# The scan image gets the engine sources and the database download script, nothing else.
 *
 !package.json
 !bun.lock
 !apps/runner
 !packages
+!scripts/fetch-osv-db.mts
 apps/runner/test
 **/node_modules
 **/dist

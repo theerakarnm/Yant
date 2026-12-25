@@ -21,7 +21,8 @@
     "build:engine": "bun scripts/build-packages.mts",
     "osv:db": "bun --config=/dev/null --no-env-file scripts/fetch-osv-db.mts",
     "image:scan": "${CONTAINER_ENGINE:-docker} build --platform linux/amd64 -f images/scan/Dockerfile -t yant-scan .",
-    "test:image": "bun test ./images/scan/image.test.mts",
+    "image:scan:fresh": "${CONTAINER_ENGINE:-docker} build --platform linux/amd64 --build-arg OSV_DB_REFRESH=$(date +%s) -f images/scan/Dockerfile -t yant-scan .",
+    "test:image": "bun test ./images/scan",
     "test:packed": "bun scripts/test-packed.mts",
     "schema": "bun scripts/write-schemas.mts"
   },
