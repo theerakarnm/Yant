@@ -130,6 +130,42 @@ describe("results", () => {
   });
 });
 
+describe("AC-22: packages of the repo itself", () => {
+  const namesIn = (path: string, version: string) =>
+    read({ results: [inFile(path, vulnerable({}, version), vulnerable({}, "1.0.0", "yant-fixture-b"))] }).map(
+      (finding) => finding.package?.name,
+    );
+
+  test.each([
+    ["bun.lock", "workspace:packages/a"],
+    ["a/b/bun.lock", "workspace:packages/a"],
+    ["bun.lock", "workspace:"],
+    ["yarn.lock", "0.0.0-use.local"],
+    ["a/b/yarn.lock", "0.0.0-use.local"],
+  ])("in %s the version %p is no result, and the package next to it stays", (path, version) => {
+    expect(namesIn(path, version)).toEqual(["yant-fixture-b"]);
+  });
+
+  test.each([
+    ["x-bun.lock", "workspace:packages/a"],
+    ["bun.lock/package-lock.json", "workspace:packages/a"],
+    ["package-lock.json", "workspace:packages/a"],
+    ["pnpm-lock.yaml", "workspace:packages/a"],
+    ["yarn.lock", "workspace:packages/a"],
+    ["bun.lock", "workspace"],
+    ["bun.lock", "npm:workspace:packages/a"],
+    ["x-yarn.lock", "0.0.0-use.local"],
+    ["yarn.lock/package-lock.json", "0.0.0-use.local"],
+    ["package-lock.json", "0.0.0-use.local"],
+    ["pnpm-lock.yaml", "0.0.0-use.local"],
+    ["bun.lock", "0.0.0-use.local"],
+    ["yarn.lock", "0.0.0-use.local.1"],
+    ["yarn.lock", "10.0.0-use.local"],
+  ])("in %s the version %p keeps its result", (path, version) => {
+    expect(namesIn(path, version)).toEqual([NAME, "yant-fixture-b"]);
+  });
+});
+
 describe("severity", () => {
   test.each([
     ["10.0", "critical"],
