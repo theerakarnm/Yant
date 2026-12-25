@@ -57,7 +57,11 @@ export const osv: ScannerAdapter = {
         0: { read: true },
         1: { read: true },
         // Can come with a report that lists every package as safe.
-        127: { read: false, retry: false, note: "The scanner could not read a lockfile or its database." },
+        127: {
+          read: false,
+          retry: false,
+          note: "The scanner could not read a lockfile or its database, or could not check a git package.",
+        },
         128: {
           read: false,
           retry: false,

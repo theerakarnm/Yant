@@ -49,7 +49,11 @@ describe("the command", () => {
     expect(osv.command(context).exitCodes).toEqual({
       0: { read: true },
       1: { read: true },
-      127: { read: false, retry: false, note: "The scanner could not read a lockfile or its database." },
+      127: {
+        read: false,
+        retry: false,
+        note: "The scanner could not read a lockfile or its database, or could not check a git package.",
+      },
       128: {
         read: false,
         retry: false,
@@ -149,7 +153,7 @@ async function runWithout(flags: string[], files: Files) {
 interface RawReport {
   results: {
     source: { path: string };
-    packages: { package: { name: string; version: string }; groups?: unknown[] }[];
+    packages: { package: { name: string; version: string; ecosystem: string }; groups?: unknown[] }[];
   }[];
 }
 /** What the tool itself wrote, before the adapter reads it. */
@@ -408,12 +412,118 @@ describe.skipIf(skipOsv)("dependencies nobody checked", () => {
       "a corrupt lockfile next to one without findings",
       { "a/package-lock.json": CORRUPT, "b/package-lock.json": patched },
       127,
-      "The scanner could not read a lockfile or its database.",
+      "The scanner could not read a lockfile or its database, or could not check a git package.",
     ],
   ])("%s fails the stage without a second try", async (_name, files, exitCode, coverageNote) => {
     const { stage, exitCodes } = await audit(files);
     expect(exitCodes).toEqual([exitCode]);
     expect(stage).toMatchObject({ status: "failed", coverageNote });
+  });
+});
+
+const COMMIT = "a".repeat(40);
+const GIT_URL = `git+ssh://git@github.com/example/gitdep.git#${COMMIT}`;
+const TARBALL = `https://codeload.github.com/example/gitdep/tar.gz/${COMMIT}`;
+
+/** A lockfile with a git package, and next to it one version of a registry package or nothing. */
+type GitLockfile = (version?: string) => string;
+const npm3WithGit =
+  (gitPackage: Record<string, string>): GitLockfile =>
+  (version) =>
+    JSON.stringify({
+      lockfileVersion: 3,
+      packages: {
+        "": { name: "yant-fixture-app" },
+        ...(version && { [`node_modules/${CRITICAL}`]: { version } }),
+        "node_modules/gitdep": { ...gitPackage, resolved: GIT_URL },
+      },
+    });
+const npm1WithGit: GitLockfile = (version) =>
+  JSON.stringify({
+    lockfileVersion: 1,
+    dependencies: {
+      ...(version && { [CRITICAL]: { version } }),
+      gitdep: { version: GIT_URL, from: "github:example/gitdep" },
+    },
+  });
+const pnpmWithGit: GitLockfile = (version) => `lockfileVersion: '9.0'
+importers:
+  .:
+    dependencies:
+      gitdep: {specifier: 'github:example/gitdep', version: '${TARBALL}'}
+packages:
+  gitdep@${TARBALL}:
+    resolution: {tarball: '${TARBALL}'}
+    version: 2.0.0
+${version ? `  ${CRITICAL}@${version}:\n    resolution: {integrity: sha512-AA==}\n` : ""}`;
+const yarnWithGit: GitLockfile = (version) => `# yarn lockfile v1
+
+"gitdep@github:example/gitdep":
+  version "2.0.0"
+  resolved "${GIT_URL}"
+${version ? `\n${CRITICAL}@${version}:\n  version "${version}"\n` : ""}`;
+const berryEntry = (key: string, version: string, resolution: string) =>
+  `"${key}":\n  version: ${version}\n  resolution: "${resolution}"\n  languageName: node\n  linkType: hard\n\n`;
+const berryWithGit: GitLockfile = (version) =>
+  [
+    "__metadata:\n  version: 8\n\n",
+    berryEntry(
+      "gitdep@github:example/gitdep",
+      "2.0.0",
+      `gitdep@https://github.com/example/gitdep.git#commit=${COMMIT}`,
+    ),
+    version ? berryEntry(`${CRITICAL}@npm:${version}`, version, `${CRITICAL}@npm:${version}`) : "",
+  ].join("");
+const bunWithGit: GitLockfile = (version) =>
+  JSON.stringify({
+    lockfileVersion: 1,
+    workspaces: { "": { name: "yant-fixture-app" } },
+    packages: {
+      ...(version && { [CRITICAL]: [`${CRITICAL}@${version}`, "", {}, ""] }),
+      gitdep: [`gitdep@github:example/gitdep#${COMMIT.slice(0, 7)}`, {}, "example-gitdep"],
+    },
+  });
+
+// The tool needs its git database only for a package with a version and a full commit, and fails without it.
+describe.skipIf(skipOsv).each<[string, string, GitLockfile, 0 | 127]>([
+  ["package-lock.json 3", "package-lock.json", npm3WithGit({ version: "2.0.0" }), 127],
+  ["package-lock.json 3 without its version", "package-lock.json", npm3WithGit({}), 0],
+  ["package-lock.json 1", "package-lock.json", npm1WithGit, 0],
+  ["pnpm-lock.yaml", "pnpm-lock.yaml", pnpmWithGit, 127],
+  ["yarn.lock classic", "yarn.lock", yarnWithGit, 127],
+  ["yarn.lock berry", "yarn.lock", berryWithGit, 127],
+  ["bun.lock", "bun.lock", bunWithGit, 0],
+])("TEST-20 / AC-20: a git package in %s", (_name, file, lockfile, exitCodeWithoutFindings) => {
+  const GIT_NOTE = "Dependencies were not fully checked: 1 git package(s) cannot be checked offline.";
+  const noteWithoutFindings =
+    exitCodeWithoutFindings === 0
+      ? GIT_NOTE
+      : "The scanner could not read a lockfile or its database, or could not check a git package.";
+  const ecosystemsIn = (report: string | undefined) =>
+    parseRaw(report)
+      .results.flatMap(({ packages }) => packages)
+      .map((entry) => entry.package.ecosystem)
+      .sort();
+
+  test.each<[string, string | undefined, string[]]>([
+    ["next to safe packages only", "1.2.0", ["GIT", "npm"]],
+    ["alone", undefined, ["GIT"]],
+  ])("%s fails the stage without a second try", async (_case, version, ecosystems) => {
+    const { stage, findings, exitCodes, reports, score } = await audit({ [file]: lockfile(version) });
+    expect(exitCodes).toEqual([exitCodeWithoutFindings]);
+    // Shows that the git package is what the tool could not check.
+    expect(ecosystemsIn(reports[0])).toEqual(ecosystems);
+    expect(stage).toMatchObject({ status: "failed", coverageNote: noteWithoutFindings });
+    expect(findings).toEqual([]);
+    expect(score).toMatchObject({ complete: false, light: null });
+  });
+
+  test("next to a vulnerable package fails the stage, keeps the finding and gets no second try", async () => {
+    const { stage, findings, exitCodes, score } = await audit({ [file]: lockfile("1.0.0") });
+    expect(exitCodes).toEqual([1]);
+    expect(stage).toMatchObject({ status: "failed", coverageNote: GIT_NOTE });
+    expect(findings).toMatchObject([{ severity: "critical", package: { name: CRITICAL }, location: { path: file } }]);
+    expect(score).toMatchObject({ complete: false, light: "red" });
   });
 });
 

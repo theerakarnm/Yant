@@ -34,7 +34,8 @@ const aliasGroupSchema = z.object({
 });
 const reportedPackageSchema = z
   .object({
-    package: z.object({ name: z.string(), version: z.string() }),
+    // Any other ecosystem could be one that nobody checked, so it must not pass as an npm package.
+    package: z.object({ name: z.string(), version: z.string(), ecosystem: z.enum(["npm", "GIT"]) }),
     dependency_groups: z.array(z.string()).catch([]),
     // The tool leaves out both for a package without a known problem.
     groups: z.array(aliasGroupSchema).default([]),
@@ -63,23 +64,30 @@ export interface VulnerablePackage {
   advisories: ReadonlyMap<string, Advisory>;
 }
 
+interface MergedPackage extends VulnerablePackage {
+  isGit: boolean;
+}
+
+/** Why a package was not checked, or not shown. */
+type PackageGap = "git" | "invalid";
+
 export interface Report {
   /** Every lockfile the tool could read, relative to the scanned root. */
   lockfiles: ReadonlySet<string>;
   vulnerable: readonly VulnerablePackage[];
-  /** Vulnerable packages whose name or version a result cannot hold. */
-  leftOut: number;
+  /** How many packages have each gap. A package counts for one gap only. */
+  packageGaps: Record<PackageGap, number>;
 }
 
 /** Throws when the report could hide a vulnerable package or names a file outside the copy. */
 export function readReport({ report }: CommandOutput, { sourceRoot }: ScanContext): Report {
   const lockfiles = new Set<string>();
-  const merged = new Map<string, VulnerablePackage>();
+  const merged = new Map<string, MergedPackage>();
   for (const { source, packages } of reportSchema.parse(JSON.parse(report)).results) {
     const lockfile = toRelativePath(source.path, sourceRoot);
     lockfiles.add(lockfile);
     for (const entry of packages) {
-      const { name, version } = entry.package;
+      const { name, version, ecosystem } = entry.package;
       const key = JSON.stringify([lockfile, name, version]);
       const earlier = merged.get(key);
       const advisories = new Map(earlier?.advisories);
@@ -91,15 +99,28 @@ export function readReport({ report }: CommandOutput, { sourceRoot }: ScanContex
         developmentOnly: (earlier?.developmentOnly ?? true) && isDevelopmentOnly(lockfile, entry.dependency_groups),
         groups: withoutRepeats([...(earlier?.groups ?? []), ...entry.groups]),
         advisories,
+        isGit: (earlier?.isGit ?? false) || ecosystem === "GIT",
       });
     }
   }
-  const affected = [...merged.values()].filter(({ groups }) => groups.length > 0);
-  const vulnerable = affected.filter(
-    ({ name, version }) => packageNameSchema.safeParse(name).success && packageVersionSchema.safeParse(version).success,
-  );
-  return { lockfiles, vulnerable, leftOut: affected.length - vulnerable.length };
+  const packages = [...merged.values()];
+  const gaps = packages.map(findPackageGap);
+  const count = (wanted: PackageGap) => gaps.filter((gap) => gap === wanted).length;
+  return {
+    lockfiles,
+    vulnerable: packages.filter((found) => found.groups.length > 0 && fitsResult(found)),
+    packageGaps: { git: count("git"), invalid: count("invalid") },
+  };
 }
+
+function findPackageGap(found: MergedPackage): PackageGap | undefined {
+  if (found.isGit) return "git";
+  if (found.groups.length > 0 && !fitsResult(found)) return "invalid";
+  return undefined;
+}
+
+const fitsResult = ({ name, version }: VulnerablePackage) =>
+  packageNameSchema.safeParse(name).success && packageVersionSchema.safeParse(version).success;
 
 function toRelativePath(path: string, sourceRoot: string): string {
   const prefix = `${sourceRoot}/`;

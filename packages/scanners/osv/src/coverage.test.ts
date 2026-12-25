@@ -36,12 +36,13 @@ describe("appliesTo", () => {
 interface ReportedPackage {
   name: string;
   version: string;
-  isVulnerable: boolean;
+  isVulnerable?: boolean;
+  ecosystem?: string;
 }
 /** The coverage of a run whose report lists these lockfiles. */
 function coverageOf(files: DependencyFile[], read: string[], packages: ReportedPackage[] = [], exitCode = 0) {
-  const entries = packages.map(({ name, version, isVulnerable }) => ({
-    package: { name, version },
+  const entries = packages.map(({ isVulnerable, ...found }) => ({
+    package: { ecosystem: "npm", ...found },
     ...(isVulnerable ? { groups: [{ ids: ["GHSA-1"] }], vulnerabilities: [{ id: "GHSA-1" }] } : {}),
   }));
   const results = read.map((path) => ({ source: { path: `/work/source/${path}` }, packages: entries }));
@@ -164,5 +165,45 @@ describe("coverage", () => {
       status: "failed",
       note: `${unread(1, "a/package.json").note} ${note}`,
     });
+  });
+});
+
+const LOCKFILE = "package-lock.json";
+const locked = [manifest("package.json"), lock(LOCKFILE)];
+const gapsOf = (...packages: ReportedPackage[]) => coverageOf(locked, [LOCKFILE], packages)?.note;
+const invalidNote = (count: number) =>
+  `Dependencies were not fully checked: ${count} package(s) with an invalid name or version were left out.`;
+const gitNote = (count: number) =>
+  `Dependencies were not fully checked: ${count} git package(s) cannot be checked offline.`;
+
+describe("AC-20: git packages in the report", () => {
+  const git = { name: "https://github.com/example/gitdep", version: "2.0.0", ecosystem: "GIT" };
+  const safe = { name: "a", version: "1.0.0" };
+
+  test("fail the stage whatever the exit code", () => {
+    const coverage = { status: "failed" as const, note: gitNote(1) };
+    expect(coverageOf(locked, [LOCKFILE], [safe, git], 0)).toEqual(coverage);
+    expect(coverageOf(locked, [LOCKFILE], [safe, git], 1)).toEqual(coverage);
+  });
+
+  test("count once per lockfile, name and version", () => {
+    expect(gapsOf(git, safe, git)).toBe(gitNote(1));
+    expect(gapsOf(git, { ...git, version: "" }, { ...git, name: `${git.name}-b` })).toBe(gitNote(3));
+    expect(coverageOf([lock("a/yarn.lock"), lock("b/yarn.lock")], ["a/yarn.lock", "b/yarn.lock"], [git])?.note).toBe(
+      gitNote(2),
+    );
+  });
+
+  test("count when any of the entries of a package is from git", () => {
+    const registry = { ...git, ecosystem: "npm" };
+    expect(gapsOf(git, registry)).toBe(gitNote(1));
+    expect(gapsOf(registry, git)).toBe(gitNote(1));
+  });
+
+  test("are not counted as invalid too", () => {
+    const vulnerable = { ...git, version: "", isVulnerable: true };
+    expect(gapsOf(vulnerable)).toBe(gitNote(1));
+    expect(gapsOf({ ...vulnerable, ecosystem: "npm" }, { ...git, version: "" })).toBe(gitNote(1));
+    expect(gapsOf(vulnerable, { name: "b", version: "", isVulnerable: true })).toBe(`${invalidNote(1)} ${gitNote(1)}`);
   });
 });

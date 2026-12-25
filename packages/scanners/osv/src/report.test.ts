@@ -10,7 +10,7 @@ const NAME = "yant-fixture-a";
 const LOCK = "package-lock.json";
 
 interface Entry {
-  package: { name: unknown; version: unknown; ecosystem?: string };
+  package: { name: unknown; version: unknown; ecosystem?: unknown };
   dependency_groups?: unknown;
   groups?: unknown;
   vulnerabilities?: unknown;
@@ -311,6 +311,10 @@ describe("a report that is not as expected", () => {
     ["no packages", { results: [{ source: { path: `/work/source/${LOCK}` } }] }],
     ["a name of the wrong type", reportOf(entry({}, "1.0.0", 5))],
     ["a version of the wrong type", reportOf(entry({}, null))],
+    // Such a package could be from git, which nobody checked.
+    ["no ecosystem", reportOf({ package: { name: NAME, version: "1.0.0" } })],
+    ["an ecosystem of the wrong type", reportOf({ package: { name: NAME, version: "1.0.0", ecosystem: null } })],
+    ["an unknown ecosystem", reportOf({ package: { name: NAME, version: "1.0.0", ecosystem: "git" } })],
     ["a group without ids", reportOf(vulnerable({ groups: [group([])] }))],
     ["a group id of the wrong type", reportOf(vulnerable({ groups: [group([1])] }))],
     // Each of these would otherwise be a vulnerable package without a finding in a stage that says ok.
