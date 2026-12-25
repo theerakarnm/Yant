@@ -19,6 +19,7 @@
     "check:test": "bun test ./packages ./apps/cli ./apps/runner && bun test ./scripts",
     "prepare": "[ ! -e .git ] || git config core.hooksPath .githooks",
     "build:engine": "bun scripts/build-packages.mts",
+    "osv:db": "bun --config=/dev/null --no-env-file scripts/fetch-osv-db.mts",
     "image:scan": "${CONTAINER_ENGINE:-docker} build --platform linux/amd64 -f images/scan/Dockerfile -t yant-scan .",
     "test:image": "bun test ./images/scan/image.test.mts",
     "test:packed": "bun scripts/test-packed.mts",
