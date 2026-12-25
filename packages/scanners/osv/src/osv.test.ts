@@ -608,6 +608,74 @@ describe.skipIf(skipOsv)("TEST-21 / AC-21: packages without a version in package
   });
 });
 
+const MALWARE = "yant-fixture-malware";
+const REPO_FILES: Files = {
+  "package.json": manifest({ workspaces: ["packages/*"] }),
+  "packages/mal/package.json": JSON.stringify({ name: MALWARE, version: "1.0.0" }),
+};
+const bunLock = (...resolutions: string[]) =>
+  JSON.stringify({
+    lockfileVersion: 1,
+    workspaces: { "": { name: "yant-fixture-app" }, "packages/mal": { name: MALWARE, version: "1.0.0" } },
+    packages: Object.fromEntries(
+      resolutions.map((resolution) => [resolution.slice(0, resolution.indexOf("@")), [resolution]]),
+    ),
+  });
+const berryLock = (...entries: string[]) => ["__metadata:\n  version: 10\n  cacheKey: 10c0\n\n", ...entries].join("");
+const BERRY_MEMBERS = `"yant-fixture-app@workspace:.":
+  version: 0.0.0-use.local
+  resolution: "yant-fixture-app@workspace:."
+  dependencies:
+    ${MALWARE}: "workspace:*"
+  languageName: unknown
+  linkType: soft
+
+"${MALWARE}@workspace:*, ${MALWARE}@workspace:packages/mal":
+  version: 0.0.0-use.local
+  resolution: "${MALWARE}@workspace:packages/mal"
+  languageName: unknown
+  linkType: soft
+
+`;
+
+// The tool compares the name of a member with its database, although nothing is installed from the registry.
+describe.skipIf(skipOsv)("TEST-22 / AC-22: a workspace member named like a malware package", () => {
+  test.each<[string, string]>([
+    ["bun.lock", bunLock(`${MALWARE}@workspace:packages/mal`)],
+    ["yarn.lock", berryLock(BERRY_MEMBERS)],
+  ])("alone in %s is no finding and no gap", async (file, lockfile) => {
+    const { stage, findings, reports, score } = await audit({ ...REPO_FILES, [file]: lockfile });
+    // Without this the test could pass because the tool did not match the member.
+    expect(vulnerableIn(reports[0])).toEqual([MALWARE]);
+    expect(findings).toEqual([]);
+    expect(stage?.status).toBe("ok");
+    expect(stage?.coverageNote).toBeUndefined();
+    expect(score).toMatchObject({ complete: true, light: "green" });
+  });
+
+  test.each<[string, string]>([
+    ["bun.lock", bunLock(`${MALWARE}@workspace:packages/mal`, `${CRITICAL}@1.0.0`)],
+    ["yarn.lock", berryLock(BERRY_MEMBERS, berryEntry(`${CRITICAL}@npm:1.0.0`, "1.0.0", `${CRITICAL}@npm:1.0.0`))],
+  ])("next to a vulnerable registry package in %s leaves only that finding", async (file, lockfile) => {
+    const { stage, findings, reports } = await audit({ ...REPO_FILES, [file]: lockfile });
+    expect(vulnerableIn(reports[0])).toEqual([CRITICAL, MALWARE]);
+    expect(findings.map((finding) => finding.package?.name)).toEqual([CRITICAL]);
+    expect(stage?.status).toBe("ok");
+    expect(stage?.coverageNote).toBeUndefined();
+  });
+
+  // The tool reports no version for "workspace:" in a yarn.lock, so report.test.ts has that case.
+  test.each<[string, string, string]>([
+    ["workspace:packages/mal", "package-lock.json", packageLock({ [MALWARE]: { version: "workspace:packages/mal" } })],
+    ["0.0.0-use.local", "package-lock.json", packageLock({ [MALWARE]: { version: "0.0.0-use.local" } })],
+    ["0.0.0-use.local", "bun.lock", bunLock(`${MALWARE}@0.0.0-use.local`)],
+  ])("the version %s in %s keeps the finding", async (version, file, lockfile) => {
+    const { stage, findings } = await audit({ [file]: lockfile });
+    expect(stage?.status).toBe("ok");
+    expect(findings).toMatchObject([{ severity: "critical", package: { name: MALWARE, version } }]);
+  });
+});
+
 describe.skipIf(skipOsv)("a repo cannot change its own scan", () => {
   const ignoreAll = "[[PackageOverrides]]\nignore = true\n";
   const injected = JSON.stringify({

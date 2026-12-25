@@ -294,3 +294,38 @@ describe("AC-21: registry packages without a version in the report", () => {
     });
   });
 });
+
+describe("AC-22: packages of the repo itself in the report", () => {
+  const files = [manifest("package.json"), lock("bun.lock"), lock("yarn.lock")];
+  const read = ["bun.lock", "yarn.lock"];
+  const bunMember = { name: "a", version: "workspace:packages/a" };
+  const yarnMember = { name: "a", version: "0.0.0-use.local" };
+
+  test.each<[string, string, ReportedPackage]>([
+    ["from git", "bun.lock", { ...bunMember, ecosystem: "GIT" }],
+    ["from git", "yarn.lock", { ...yarnMember, ecosystem: "GIT" }],
+    ["with an invalid name", "bun.lock", { ...bunMember, name: "a\u0007", isVulnerable: true }],
+    ["with an invalid name", "yarn.lock", { ...yarnMember, name: "", isVulnerable: true }],
+    [
+      "with a path that is too long",
+      "bun.lock",
+      { name: "a", version: `workspace:${"a".repeat(250)}`, isVulnerable: true },
+    ],
+  ])("one %s is no gap, and %s still counts as read", (_name, path, member) => {
+    expect(coverageOf([manifest("package.json"), lock(path)], [path], [member])).toBeUndefined();
+  });
+
+  test("the same version in the other lockfile is still a gap", () => {
+    for (const member of [bunMember, yarnMember]) {
+      expect(coverageOf(files, read, [{ ...member, ecosystem: "GIT" }])?.note).toBe(gitNote(1));
+      expect(coverageOf(files, read, [{ ...member, name: "", isVulnerable: true }])?.note).toBe(invalidNote(1));
+    }
+  });
+
+  test("a git package next to one is still a gap", () => {
+    const git = { name: "b", version: "2.0.0", ecosystem: "GIT" };
+    expect(coverageOf([lock("bun.lock")], ["bun.lock"], [{ ...bunMember, ecosystem: "GIT" }, git])?.note).toBe(
+      gitNote(1),
+    );
+  });
+});

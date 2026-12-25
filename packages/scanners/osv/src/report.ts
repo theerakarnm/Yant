@@ -94,6 +94,7 @@ export function readReport({ report }: CommandOutput, { sourceRoot }: ScanContex
     lockfiles.add(lockfile);
     for (const entry of packages) {
       const { name, version, ecosystem, purl } = entry.package;
+      if (isOwnPackage(lockfile, version)) continue;
       const key = JSON.stringify([lockfile, name, version]);
       const earlier = merged.get(key);
       const advisories = new Map(earlier?.advisories);
@@ -119,6 +120,17 @@ export function readReport({ report }: CommandOutput, { sourceRoot }: ScanContex
     packageGaps: { git: count("git"), invalid: count("invalid"), versionless: count("versionless") },
   };
 }
+
+/** The tool matches the repo's own packages by name, but nothing of them comes from the registry. */
+function isOwnPackage(lockfile: string, version: string): boolean {
+  const fileName = fileNameOf(lockfile);
+  return (
+    (fileName === "bun.lock" && version.startsWith("workspace:")) ||
+    (fileName === "yarn.lock" && version === "0.0.0-use.local")
+  );
+}
+
+const fileNameOf = (path: string) => path.slice(path.lastIndexOf("/") + 1);
 
 function findPackageGap(found: MergedPackage): PackageGap | undefined {
   if (found.isGit) return "git";
@@ -152,7 +164,7 @@ function toRelativePath(path: string, sourceRoot: string): string {
  * The tool can call a package of a pnpm-lock.yaml "dev" although production uses it too, so nothing there counts.
  */
 function isDevelopmentOnly(lockfile: string, groups: readonly string[]): boolean {
-  const isPnpm = lockfile.slice(lockfile.lastIndexOf("/") + 1) === "pnpm-lock.yaml";
+  const isPnpm = fileNameOf(lockfile) === "pnpm-lock.yaml";
   return !isPnpm && groups.length === 1 && groups[0] === "dev";
 }
 
