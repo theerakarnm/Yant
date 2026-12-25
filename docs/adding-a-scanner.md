@@ -21,7 +21,7 @@ For gitleaks this showed that leaks and crashes both exit with 1, that no flag d
 
 ```text
 packages/scanners/<tool>/
-  package.json          name @yant/scanner-<tool>, private, depends on @yant/core only
+  package.json          name @yant/scanner-<tool>, private, depends on @yant/core, and on zod if needed
   tsconfig.json         extends ../../../tsconfig.neutral.json
   src/index.ts          the adapter
   src/<tool>.test.ts
