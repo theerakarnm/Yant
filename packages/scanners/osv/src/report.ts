@@ -1,0 +1,121 @@
+import type { CommandOutput, ScanContext } from "@yant/core";
+import { z } from "zod";
+
+/** The labels GitHub gives an advisory, the most serious first. */
+export const severityLabelSchema = z.enum(["CRITICAL", "HIGH", "MODERATE", "LOW"]);
+
+const printableText = (maxLength: number) =>
+  z
+    .string()
+    .min(1)
+    .max(maxLength)
+    .regex(/^\P{Cc}*$/u);
+// The limits of a package in the result. The contract does not export them, and one package that breaks them would cost
+// the findings of all others.
+export const packageNameSchema = printableText(214);
+export const packageVersionSchema = printableText(256);
+
+// Strict where a finding depends on it. What only improves a finding falls back to "unknown", because the advisories
+// come from many sources and one odd record must not drop the findings of all others.
+const affectedSchema = z.object({
+  package: z.object({ name: z.string(), ecosystem: z.string() }),
+  ranges: z.array(z.object({ type: z.string(), events: z.array(z.object({ fixed: z.string().optional() })) })),
+});
+const advisorySchema = z.object({
+  id: z.string().min(1),
+  affected: z.array(affectedSchema.optional().catch(undefined)).catch([]),
+  database_specific: z.object({ severity: severityLabelSchema }).optional().catch(undefined),
+});
+/** Ids of one and the same problem. */
+const aliasGroupSchema = z.object({
+  ids: z.array(z.string().min(1)).min(1),
+  aliases: z.array(z.string()).catch([]),
+  max_severity: z.string().catch(""),
+});
+const reportedPackageSchema = z
+  .object({
+    package: z.object({ name: z.string(), version: z.string() }),
+    dependency_groups: z.array(z.string()).catch([]),
+    // The tool leaves out both for a package without a known problem.
+    groups: z.array(aliasGroupSchema).default([]),
+    vulnerabilities: z.array(advisorySchema).default([]),
+  })
+  // Findings are made from groups, so an advisory without one would be lost while the stage says ok.
+  .refine(({ groups, vulnerabilities }) => {
+    const grouped = new Set(groups.flatMap((group) => group.ids));
+    return vulnerabilities.every(({ id }) => grouped.has(id));
+  });
+const reportSchema = z.object({
+  results: z.array(z.object({ source: z.object({ path: z.string() }), packages: z.array(reportedPackageSchema) })),
+});
+
+export type Advisory = z.infer<typeof advisorySchema>;
+export type AliasGroup = z.infer<typeof aliasGroupSchema>;
+
+/** One version of a package in one lockfile, with everything the report says about it. */
+export interface VulnerablePackage {
+  /** Relative to the scanned root. */
+  lockfile: string;
+  name: string;
+  version: string;
+  developmentOnly: boolean;
+  groups: readonly AliasGroup[];
+  advisories: ReadonlyMap<string, Advisory>;
+}
+
+export interface Report {
+  /** Every lockfile the tool could read, relative to the scanned root. */
+  lockfiles: ReadonlySet<string>;
+  vulnerable: readonly VulnerablePackage[];
+  /** Vulnerable packages whose name or version a result cannot hold. */
+  leftOut: number;
+}
+
+/** Throws when the report could hide a vulnerable package or names a file outside the copy. */
+export function readReport({ report }: CommandOutput, { sourceRoot }: ScanContext): Report {
+  const lockfiles = new Set<string>();
+  const merged = new Map<string, VulnerablePackage>();
+  for (const { source, packages } of reportSchema.parse(JSON.parse(report)).results) {
+    const lockfile = toRelativePath(source.path, sourceRoot);
+    lockfiles.add(lockfile);
+    for (const entry of packages) {
+      const { name, version } = entry.package;
+      const key = JSON.stringify([lockfile, name, version]);
+      const earlier = merged.get(key);
+      const advisories = new Map(earlier?.advisories);
+      for (const advisory of entry.vulnerabilities) advisories.set(advisory.id, advisory);
+      merged.set(key, {
+        lockfile,
+        name,
+        version,
+        developmentOnly: (earlier?.developmentOnly ?? true) && isDevelopmentOnly(lockfile, entry.dependency_groups),
+        groups: withoutRepeats([...(earlier?.groups ?? []), ...entry.groups]),
+        advisories,
+      });
+    }
+  }
+  const affected = [...merged.values()].filter(({ groups }) => groups.length > 0);
+  const vulnerable = affected.filter(
+    ({ name, version }) => packageNameSchema.safeParse(name).success && packageVersionSchema.safeParse(version).success,
+  );
+  return { lockfiles, vulnerable, leftOut: affected.length - vulnerable.length };
+}
+
+function toRelativePath(path: string, sourceRoot: string): string {
+  const prefix = `${sourceRoot}/`;
+  if (!path.startsWith(prefix)) throw new Error("the report names a file outside the scanned copy");
+  return path.slice(prefix.length);
+}
+
+/**
+ * npm marks a package that production can also install as "dev" and "optional", so only "dev" alone counts.
+ * The tool can call a package of a pnpm-lock.yaml "dev" although production uses it too, so nothing there counts.
+ */
+function isDevelopmentOnly(lockfile: string, groups: readonly string[]): boolean {
+  const isPnpm = lockfile.slice(lockfile.lastIndexOf("/") + 1) === "pnpm-lock.yaml";
+  return !isPnpm && groups.length === 1 && groups[0] === "dev";
+}
+
+function withoutRepeats(groups: readonly AliasGroup[]): AliasGroup[] {
+  return [...new Map(groups.map((group) => [JSON.stringify([...group.ids].sort()), group])).values()];
+}
