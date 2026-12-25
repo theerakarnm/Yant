@@ -38,7 +38,7 @@ jobs:
       - name: Install gitleaks
         run: |
           url=$(grep -oE 'https://github.com/gitleaks/[^ ]+\.tar\.gz' images/scan/Dockerfile)
-          sha=$(grep -oE 'checksum=sha256:[0-9a-f]{64}' images/scan/Dockerfile | cut -d: -f2)
+          sha=$(grep -B1 -F "$url" images/scan/Dockerfile | grep -oE 'checksum=sha256:[0-9a-f]{64}' | cut -d: -f2)
           curl -fsSL -o "$RUNNER_TEMP/gitleaks.tar.gz" "$url"
           echo "$sha  $RUNNER_TEMP/gitleaks.tar.gz" | sha256sum --check
           mkdir "$RUNNER_TEMP/bin"
