@@ -37,6 +37,7 @@ export function findGaps(target: Dependencies, { lockfiles, packageGaps }: Repor
     { count: paths.length, gap: `file(s) without a readable lockfile: ${namePaths(paths)}.` },
     { count: packageGaps.invalid, gap: "package(s) with an invalid name or version were left out." },
     { count: packageGaps.git, gap: "git package(s) cannot be checked offline." },
+    { count: packageGaps.versionless, gap: "registry package(s) without a version cannot be checked." },
   ]
     .filter(({ count }) => count > 0)
     .map(({ count, gap }) => `Dependencies were not fully checked: ${count} ${gap}`);

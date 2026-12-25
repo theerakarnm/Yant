@@ -38,6 +38,7 @@ interface ReportedPackage {
   version: string;
   isVulnerable?: boolean;
   ecosystem?: string;
+  purl?: unknown;
 }
 /** The coverage of a run whose report lists these lockfiles. */
 function coverageOf(files: DependencyFile[], read: string[], packages: ReportedPackage[] = [], exitCode = 0) {
@@ -152,7 +153,7 @@ describe("coverage", () => {
 
   test("a vulnerable package that a result cannot hold is a gap, and one without a problem is not", () => {
     const files = [manifest("package.json"), lock("yarn.lock")];
-    const safe = { name: "a", version: "", isVulnerable: false };
+    const safe = { name: "a", version: "", purl: "pkg:npm/a", isVulnerable: false };
     const bad = { name: "b\u0007", version: "1.0.0", isVulnerable: true };
     const good = { name: "c", version: "1.0.0", isVulnerable: true };
     const note = "Dependencies were not fully checked: 2 package(s) with an invalid name or version were left out.";
@@ -175,6 +176,9 @@ const invalidNote = (count: number) =>
   `Dependencies were not fully checked: ${count} package(s) with an invalid name or version were left out.`;
 const gitNote = (count: number) =>
   `Dependencies were not fully checked: ${count} git package(s) cannot be checked offline.`;
+
+const versionNote = (count: number) =>
+  `Dependencies were not fully checked: ${count} registry package(s) without a version cannot be checked.`;
 
 describe("AC-20: git packages in the report", () => {
   const git = { name: "https://github.com/example/gitdep", version: "2.0.0", ecosystem: "GIT" };
@@ -205,5 +209,88 @@ describe("AC-20: git packages in the report", () => {
     expect(gapsOf(vulnerable)).toBe(gitNote(1));
     expect(gapsOf({ ...vulnerable, ecosystem: "npm" }, { ...git, version: "" })).toBe(gitNote(1));
     expect(gapsOf(vulnerable, { name: "b", version: "", isVulnerable: true })).toBe(`${invalidNote(1)} ${gitNote(1)}`);
+  });
+});
+
+describe("AC-21: registry packages without a version in the report", () => {
+  const registry = { name: "a", version: "", purl: "pkg:npm/a?source=PUBLIC_REGISTRY" };
+  const local = { ...registry, purl: "pkg:npm/a?source=LOCAL" };
+
+  test("fail the stage whatever the exit code", () => {
+    const coverage = { status: "failed" as const, note: versionNote(1) };
+    expect(coverageOf(locked, [LOCKFILE], [registry], 0)).toEqual(coverage);
+    expect(coverageOf(locked, [LOCKFILE], [registry], 1)).toEqual(coverage);
+  });
+
+  test("count once per lockfile and name", () => {
+    expect(gapsOf(registry, registry)).toBe(versionNote(1));
+    expect(gapsOf(registry, { ...registry, name: "b", purl: "pkg:npm/b?source=PUBLIC_REGISTRY" })).toBe(versionNote(2));
+    expect(
+      coverageOf([lock("a/yarn.lock"), lock("b/yarn.lock")], ["a/yarn.lock", "b/yarn.lock"], [registry])?.note,
+    ).toBe(versionNote(2));
+  });
+
+  test("count when any of the entries of a package is from the registry", () => {
+    expect(gapsOf(registry, local)).toBe(versionNote(1));
+    expect(gapsOf(local, registry)).toBe(versionNote(1));
+    expect(gapsOf(local, local)).toBeUndefined();
+  });
+
+  test.each<[string, unknown]>([
+    ["other qualifiers around it", "pkg:npm/a?arch=x&source=PUBLIC_REGISTRY&z=1"],
+    ["a subpath", "pkg:npm/%40scope/a?source=PUBLIC_REGISTRY#lib/a"],
+    ["an encoded value", "pkg:npm/a?source=PUBLIC%5FREGISTRY"],
+    ["a key in capitals", "pkg:npm/a?SOURCE=PUBLIC_REGISTRY"],
+    ["the qualifier twice", "pkg:npm/a?source=LOCAL&source=PUBLIC_REGISTRY"],
+    ["a name that says LOCAL", "pkg:npm/a%3Fsource%3DLOCAL?source=PUBLIC_REGISTRY"],
+    // Nobody can tell where such a package is from, so it must not pass as a local one.
+    ["no purl", undefined],
+    ["a purl of the wrong type", null],
+    ["an empty purl", ""],
+    ["a purl that is no purl", "source=LOCAL"],
+    ["a purl of another type", "pkg:git/a?source=LOCAL"],
+    ["a purl without a name", "pkg:npm/?source=LOCAL"],
+    ["a purl with an unencoded name", "pkg:npm/a?source=LOCAL?source=PUBLIC_REGISTRY"],
+    ["a purl with an unencoded # in the name", "pkg:npm/a#?source=PUBLIC_REGISTRY"],
+  ])("count with %s", (_name, purl) => {
+    expect(gapsOf({ ...registry, purl })).toBe(versionNote(1));
+  });
+
+  test.each<[string, string]>([
+    ["LOCAL", "pkg:npm/a?source=LOCAL"],
+    ["OTHER", "pkg:npm/a?source=OTHER"],
+    ["LOCAL and a name that says otherwise", "pkg:npm/a%3Fsource%3DPUBLIC_REGISTRY?source=LOCAL"],
+    ["LOCAL and a subpath that says otherwise", "pkg:npm/a?source=LOCAL#source=PUBLIC_REGISTRY"],
+    ["LOCAL and another qualifier that says otherwise", "pkg:npm/a?source=LOCAL&x=source=PUBLIC_REGISTRY"],
+    ["LOCAL and an encoded & in another qualifier", "pkg:npm/a?x=1%26source=PUBLIC_REGISTRY&source=LOCAL"],
+    ["LOCAL and a key that ends the same", "pkg:npm/a?resource=PUBLIC_REGISTRY&source=LOCAL"],
+    // What the tool writes for every lockfile except package-lock.json.
+    ["missing", "pkg:npm/a"],
+  ])("do not count when the source is %s", (_name, purl) => {
+    expect(gapsOf({ ...registry, purl })).toBeUndefined();
+  });
+
+  test("do not count with a version, whatever the purl", () => {
+    expect(gapsOf({ ...registry, version: "1.0.0" }, { name: "b", version: "1.0.0" })).toBeUndefined();
+  });
+
+  test("count in one group only: git, then invalid, then no version", () => {
+    expect(gapsOf(registry, { ...registry, ecosystem: "GIT" })).toBe(gitNote(1));
+    expect(gapsOf({ ...registry, isVulnerable: true })).toBe(invalidNote(1));
+    expect(gapsOf(registry, { ...local, isVulnerable: true })).toBe(invalidNote(1));
+    expect(gapsOf(registry, { ...local, isVulnerable: true }, { ...local, ecosystem: "GIT" })).toBe(gitNote(1));
+  });
+
+  test("have the last of the notes: files, invalid, git, no version", () => {
+    const packages = [
+      registry,
+      { name: "b", version: "", ecosystem: "GIT" },
+      { name: "c", version: "", isVulnerable: true },
+      { name: "d", version: "1.0.0" },
+    ];
+    expect(coverageOf([...locked, manifest("app/package.json")], [LOCKFILE], packages)).toEqual({
+      status: "failed",
+      note: [unread(1, "app/package.json").note, invalidNote(1), gitNote(1), versionNote(1)].join(" "),
+    });
   });
 });
