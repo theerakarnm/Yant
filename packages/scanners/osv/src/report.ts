@@ -121,7 +121,11 @@ export function readReport({ report }: CommandOutput, { sourceRoot }: ScanContex
   };
 }
 
-/** The tool matches the repo's own packages by name, but nothing of them comes from the registry. */
+/**
+ * The tool matches the repo's own packages by name, although nothing of them comes from the registry. Only the version
+ * text tells them apart, so this is true for a lockfile that nobody has edited: a registry package with the same text is
+ * skipped too. Yarn also writes that text for "portal:" and "link:" folders.
+ */
 function isOwnPackage(lockfile: string, version: string): boolean {
   const fileName = fileNameOf(lockfile);
   return (
