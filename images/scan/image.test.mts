@@ -1,7 +1,15 @@
 // Needs an image built with "bun run image:scan" and gitleaks on PATH. Not part of "bun run check".
 import { expect, test } from "bun:test";
 import { join } from "node:path";
-import { comparable, fakeGithubToken, makeStore, readResult, scan, snapshot } from "../../apps/cli/test/helpers.ts";
+import {
+  comparable,
+  dataRoot,
+  fakeGithubToken,
+  makeStore,
+  readResult,
+  scan,
+  snapshot,
+} from "../../apps/cli/test/helpers.ts";
 import { container, osvScan, packageLock, packagesByPath, setUpContainers } from "./helpers.mts";
 
 setUpContainers();
@@ -12,6 +20,8 @@ test("without network the image finds the same as the CLI", async () => {
   const input = join(store, "input");
   const before = snapshot(input);
   const mount = ["--read-only", "--tmpfs", "/tmp", "--cap-drop", "ALL", "-v", `${store}:/store`];
+  // The database of the image is real and changes every day, so both sides get the invented one.
+  mount.push("-v", `${dataRoot}:/opt/yant/data:ro`);
   const output = await container(...mount, "yant-scan", "/store/manifest.json", "--store", "/store");
   expect(output.exitCode, output.stderr).toBe(0);
   const result = readResult(join(store, "result.json"));

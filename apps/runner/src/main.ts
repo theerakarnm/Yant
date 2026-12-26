@@ -5,6 +5,7 @@ import { parseArgs } from "node:util";
 import { type JobManifestV1, jobManifestV1Schema } from "@yant/contracts";
 import { auditDirectory, InputError, resolveDataRoot } from "@yant/sandbox";
 import { gitleaks } from "@yant/scanner-gitleaks";
+import { osv } from "@yant/scanner-osv";
 import { resolveKeys, writeResult } from "./store.ts";
 
 const USAGE = "usage: yant-runner <manifest.json> --store <dir>";
@@ -22,7 +23,7 @@ async function main(): Promise<void> {
     jobId: manifest.jobId,
     tier: manifest.tier,
     maxMinutes: manifest.budget.maxMinutes,
-    adapters: [gitleaks],
+    adapters: [gitleaks, osv],
     dataRoot,
     log: (message) => console.error(`yant-runner: ${message}`),
   });
