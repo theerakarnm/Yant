@@ -6,30 +6,55 @@ import {
   dataRoot,
   fakeGithubToken,
   makeStore,
+  osvStage,
   packageLock,
   readResult,
   scan,
+  setDependencies,
   snapshot,
 } from "../../apps/cli/test/helpers.ts";
+import { OSV_FIXTURE_PUBLISHED_AT } from "../../fixtures/osv-db/build.mts";
 import { container, osvScan, packagesByPath, setUpContainers } from "./helpers.mts";
 
 setUpContainers();
+
+/** Runs yant-runner as a host should. "container" adds --network none. */
+const runImage = (store: string, ...flags: string[]) =>
+  container(
+    ...["--read-only", "--tmpfs", "/tmp", "--cap-drop", "ALL", "-v", `${store}:/store`, ...flags],
+    ...["yant-scan", "/store/manifest.json", "--store", "/store"],
+  );
+/** The database of the image is real and changes every day, so a test that compares results brings the invented one. */
+const INVENTED_DATABASE = ["-v", `${dataRoot}:/opt/yant/data:ro`];
 
 test("without network the image finds the same as the CLI", async () => {
   const token = fakeGithubToken();
   const { store } = makeStore("leaky", token);
   const input = join(store, "input");
   const before = snapshot(input);
-  const mount = ["--read-only", "--tmpfs", "/tmp", "--cap-drop", "ALL", "-v", `${store}:/store`];
-  // The database of the image is real and changes every day, so both sides get the invented one.
-  mount.push("-v", `${dataRoot}:/opt/yant/data:ro`);
-  const output = await container(...mount, "yant-scan", "/store/manifest.json", "--store", "/store");
+  const output = await runImage(store, ...INVENTED_DATABASE);
   expect(output.exitCode, output.stderr).toBe(0);
   const result = readResult(join(store, "result.json"));
   expect(result.findings).toHaveLength(1);
   expect(comparable(result)).toEqual(comparable((await scan(input)).result));
   expect(JSON.stringify(result) + output.stdout + output.stderr).not.toContain(token.slice(4, 16));
   expect(snapshot(input)).toEqual(before);
+}, 120_000);
+
+test("AC-2 / AC-10 / US-4: without network the image finds the same packages as the CLI, with the same date", async () => {
+  const { store } = makeStore("leaky", fakeGithubToken());
+  const input = join(store, "input");
+  setDependencies(input, { "yant-fixture-cvss": "1.0.0", "yant-fixture-double": "1.0.0" });
+  const { exitCode, stderr } = await runImage(store, ...INVENTED_DATABASE);
+  expect(exitCode, stderr).toBe(0);
+  const result = readResult(join(store, "result.json"));
+  expect(result.findings.map((finding) => finding.package?.name)).toEqual([
+    "yant-fixture-cvss",
+    "yant-fixture-double",
+    undefined,
+  ]);
+  expect(osvStage(result)).toMatchObject({ status: "ok", dataPublishedAt: OSV_FIXTURE_PUBLISHED_AT });
+  expect(comparable(result)).toEqual(comparable((await scan(input)).result));
 }, 120_000);
 
 // Bun must report its flags on Linux as well. Otherwise the variable would be ignored and the scan would exit with 0.
@@ -99,4 +124,17 @@ test("without network the database in the image knows a real vulnerability", asy
   expect(exitCode, stderr).toBe(1);
   const [lodash] = packagesByPath(report)["/work/source/package-lock.json"] ?? [];
   expect(lodash?.groups?.flatMap((group) => group.ids)).toContain("GHSA-35jh-r3h4-6jhm");
+}, 300_000);
+
+// The test above starts the tool itself. This one shows that the runner finds and reads the installed database.
+test("AC-13 / US-2: without network yant-runner knows a real vulnerability and the date of its database", async () => {
+  const { store } = makeStore("clean");
+  setDependencies(join(store, "input"), { lodash: "4.17.15" });
+  const { exitCode, stderr } = await runImage(store);
+  expect(exitCode, stderr).toBe(0);
+  const result = readResult(join(store, "result.json"));
+  const { publishedAt } = JSON.parse((await inShell(`cat ${DATABASE}/data.json`)).stdout);
+  expect(osvStage(result)).toMatchObject({ status: "ok", dataPublishedAt: publishedAt });
+  expect(result.findings).toMatchObject([{ package: { name: "lodash", version: "4.17.15" } }]);
+  expect(result.evidence.map(({ ruleId }) => ruleId)).toContain("GHSA-35jh-r3h4-6jhm");
 }, 300_000);
