@@ -382,6 +382,58 @@ For parts that exist, this page describes the code:
 | Score weights | In a config file | A constant in the code |
 | Ruleset version | Part of the cache key | Not recorded |
 
+## Adapter verdict
+
+osv-scanner is the second scanner, so it shows whether `ScannerAdapter` fits a tool that is not like gitleaks.
+
+**Verdict: Pass with fixes.**
+
+- It is not a plain pass, because existing parts changed: members of the interface were replaced, a location can have no line, and the score has a limit per tool.
+- These changes are general, and gitleaks runs on the same changed interface and scoring.
+- It is not a fail: a search of `core`, `sandbox` and the apps found no branch for one tool, no second adapter interface and no way around `runAudit`.
+- A [test](../../apps/cli/test/osv.test.ts) checks that code in `core` and `sandbox` names no scanner outside a comment, and that each app names one only to register it.
+
+Two things are worth knowing before the contract freeze.
+`core` knows the file names of npm and its workspaces, which are facts about the ecosystem and not about a tool, but only the osv-scanner adapter reads `workspaceRoot` today.
+gitleaks uses none of the added parts for databases, packages and identities, so only one real tool has tried them.
+
+Every shared change the second adapter needed, outside `packages/scanners/osv`:
+
+| File | Reason | Would Semgrep need it too? |
+| --- | --- | --- |
+| `packages/contracts/src/audit-result.ts` | A stage records the date of its database | No, its rules have no such date |
+| `packages/contracts/src/finding.ts` | A finding names a package, its versions and its CVE ids | No |
+| `packages/contracts/src/common.ts` | A location can have no line | No, it reports lines |
+| `packages/contracts/schemas/audit-result.v1.json` | Generated from the three files above | No |
+| `packages/core/src/scanner.ts` | `describe` gets the whole result, `exitCodes` replaces the list of good codes, `coverage` can fail a stage, and `appliesTo` gets the dependency files | In part: `coverage` for files it could not parse, and `exitCodes` for its [documented failures](https://semgrep.dev/docs/cli-reference) |
+| `packages/core/src/scanner.ts` | New members: `ecosystems`, `dataId`, `dataDir`, `sourceRoot` and `env` | Only an empty `ecosystems` |
+| `packages/core/src/run-audit.ts` | A failed stage can keep its findings, and an adapter that throws fails only its own stage | Yes |
+| `packages/core/src/run-audit.ts` | Looks up the database, and adds a stage for every ecosystem nobody checks | No |
+| `packages/core/src/dependency-files.ts`, `stack.ts` | Lists manifests and lockfiles, and reads each `package.json` once for both | No |
+| `packages/core/src/sarif.ts` | Checks what `describe` returns, because it can now hold text from the report | Yes |
+| `packages/core/src/sarif.ts`, `dedup.ts`, `fingerprint.ts` | A result without a line, and an identity that decides what merges | No |
+| `packages/core/src/scoring.ts` | One tool takes at most 50 points from a category | Yes |
+| `packages/core/src/ports.ts`, `index.ts` | The new port, the new workspace fields and the new types | No |
+| `packages/sandbox/src/command.ts` | Adds variables for a tool, and opens a report only after an exit code that allows it | In part: the exit codes |
+| `packages/sandbox/src/scanner-data.ts`, `data-root.ts`, `audit-directory.ts`, `index.ts`, `package.json` | Finds an installed database, and checks its description with `zod` | No |
+| `packages/sandbox/src/workspace.ts` | Names the files it leaves out, and gives the absolute path of the copy | No |
+| `packages/scanners/gitleaks/src/index.ts` | Moved to the changed interface | No, it starts with that interface |
+| `apps/cli`, `apps/runner`: `src/main.ts`, `package.json` | Registers the adapter, and picks the data folder | In part: the registration |
+| `images/scan/Dockerfile` | Installs the tool and its database | In part: the tool |
+| `scripts/fetch-osv-db.mts`, `.dockerignore` | Downloads the database for the image and for local use | No |
+| `.github/workflows/engine.yml` | Installs the tool for the tests, and can build with a new database | In part: the tool |
+| `.github/workflows/nightly.yml` | Builds with a new database every night | No |
+| `package.json` | Commands to download the database, and `test:image` runs every image test | No |
+| `biome.json` | Checks the invented advisories | No |
+| `bun.lock` | The new package | Yes |
+| `fixtures/osv-db` | An invented database, because the real one changes every day | No |
+| `fixtures/repos` | A lockfile for each sample repo, so its scan stays complete | No |
+| Tests in `packages/contracts`, `packages/core`, `packages/sandbox`, `packages/scanners/gitleaks` and `scripts` | Cover the changes above | In part: for what it uses |
+| Tests in `apps/cli`, `apps/runner` and `images/scan` | Scan with both tools, in the CLI, the runner and the image | Yes, cases of its own |
+| `AGENTS.md`, `README.md`, `docs` | Describe the interface, the tool and its limits | In part: the tool and its limits |
+
+The last column is an estimate, because no Semgrep adapter exists yet.
+
 ## Open questions
 
 Each question names the roadmap step that needs the answer.
