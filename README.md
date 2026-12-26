@@ -6,7 +6,7 @@ YANT scans a web app built with AI coding tools and finds what will hurt in prod
 Every finding is backed by evidence from a standard scanner.
 
 > Status: pre-alpha.
-> One scanner works end to end today: gitleaks, for leaked secrets.
+> Two scanners work end to end today: gitleaks for leaked secrets, and osv-scanner for npm packages with known vulnerabilities.
 > Nothing is published to npm or a container registry yet, and every API may change.
 
 This repository holds the engine, the CLI, the container runner and the landing site.
@@ -14,13 +14,25 @@ The engine outputs JSON only; turning that into a report is up to whoever consum
 
 ## Try it
 
-You need [Bun](https://bun.sh) 1.4.4 and [gitleaks](https://github.com/gitleaks/gitleaks/releases/tag/v8.30.1) 8.30.1 on your `PATH`.
+You need these on your `PATH`:
+
+- [Bun](https://bun.sh) 1.4.4
+- [gitleaks](https://github.com/gitleaks/gitleaks/releases/tag/v8.30.1) 8.30.1
+- [osv-scanner](https://github.com/google/osv-scanner/releases/tag/v2.8.1) 2.8.1: download the file for your system, check it against `osv-scanner_SHA256SUMS` from the same release, rename it to `osv-scanner` and make it executable
+
+[`images/scan/Dockerfile`](images/scan/Dockerfile) pins the versions of both scanners, with the checksums for Linux on amd64.
 
 ```bash
 bun install
+bun run osv:db                                         # vulnerability database for osv-scanner, about 226 MB
 apps/cli/src/main.ts scan ../my-app                    # JSON on stdout, progress on stderr
 apps/cli/src/main.ts scan ../my-app --out result.json
 ```
+
+`bun run osv:db` stops after 10 minutes, so a slow connection can fail.
+A failed download leaves an installed database as it was.
+Run it again when you want newer data, because a scan never downloads anything.
+Without osv-scanner or its database a repo with npm dependencies gets an incomplete scan, and the result says so.
 
 Start the file directly, as shown.
 Its first line turns off Bun's config and `.env` loading, which matters when you run it inside a repo you do not trust.
@@ -36,7 +48,7 @@ It is never executed, and nothing leaves your machine.
 The result is an `AuditResult`; its JSON Schema is in [`packages/contracts/schemas`](packages/contracts/schemas).
 
 - `findings`: what was found, where, how serious, with Thai text for business owners. The secret itself is never included.
-- `stages`: which scanner ran and what it could not check (`coverageNote`).
+- `stages`: which scanner ran, what it could not check (`coverageNote`) and how old its database is (`dataPublishedAt`).
 - `score.categories`: 0 to 100, or `null` when nothing checked that category.
 - `score.light`: `red`, `amber`, `green`, or `null` when the scan was not complete enough to say.
 
@@ -45,7 +57,7 @@ The scoring weights are not calibrated yet.
 ## Run it in a container
 
 ```bash
-bun run image:scan      # docker by default; CONTAINER_ENGINE=podman also works
+bun run image:scan      # downloads the database too; docker by default, CONTAINER_ENGINE=podman also works
 docker run --rm --network none -v "$PWD/store:/store" yant-scan /store/manifest.json --store /store
 ```
 
@@ -68,8 +80,8 @@ It holds no credentials and needs no network.
 
 ## Planned
 
-Not built yet: more scanners (dependencies, code rules, config), zip and GitHub input, a Full tier that builds and tests the app, AI passes that explain findings, and published packages.
-See [`docs/architecture.md`](docs/architecture.md) for the design and the full list.
+Not built yet: more scanners (code rules, config), zip and GitHub input, a Full tier that builds and tests the app, AI passes that explain findings, and published packages.
+See [`docs/design/engine.md`](docs/design/engine.md) for the design and the full list, and [`docs/architecture.md`](docs/architecture.md) for what exists today.
 
 ## Contributing
 
