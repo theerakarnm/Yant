@@ -11,7 +11,7 @@ Every stage, tool and component has one status:
 | `Planned` | It is decided and has a roadmap step. |
 | `Open` | It needs a decision first. Do not build it. |
 
-Q1 to Q21 refer to [Open questions](#open-questions) and [Answered questions](#answered-questions).
+Q1 to Q22 refer to [Open questions](#open-questions) and [Answered questions](#answered-questions).
 
 ## Purpose and principles
 
@@ -233,7 +233,7 @@ Decisions:
 - **Vulnerability databases are baked into the image.** The scan stage can then run without any network, and is faster.
 - **There are two images.** Basic stays small, and only Full carries a database server and build tools.
 - **The content hash ignores excluded files.** Reinstalling dependencies does not change the result.
-- **A host may cache a stage** by content hash, stage, tool version, ruleset version and `dataPublishedAt`. Without that date a cached result would hide a new vulnerability. One gap is not solved yet: the content hash covers copied files only, so it stays the same when a lockfile is added that is a link or too large to copy. A new scan reports that lockfile as not checked, and a cached result does not.
+- **A host may cache a stage** by content hash, stage, tool version, ruleset version and `dataPublishedAt`. Without that date a cached result would hide a new vulnerability. One gap is not solved yet: the content hash covers copied files only, so it stays the same when a lockfile is added that is a link or too large to copy. A new scan reports that lockfile as not checked, and a cached result does not ([Q22](#open-questions)).
 
 ## AI harness
 
@@ -459,6 +459,7 @@ Each question names the roadmap step that needs the answer.
 | Q19 | Which license applies to the first release? Who publishes the packages and images, and how often is the vulnerability database rebuilt? The original suggests every night. | Step 3 |
 | Q20 | What does the Basic summary return without a model, as in the CLI, or when the call fails? | Step 5 |
 | Q21 | What are the limits for zip files and for the repo size of each tier? | Step 3 |
+| Q22 | The content hash covers copied files only. How does a cache key notice a lockfile that is left out of the copy, because it is a link or too large? | Step 3 |
 
 ### Answered questions
 

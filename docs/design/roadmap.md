@@ -2,7 +2,7 @@
 
 This is the build order for [`engine.md`](engine.md).
 Work on one step at a time, and do not start a step before the ones it depends on are done.
-Q1 to Q21 are the [open](engine.md#open-questions) and [answered](engine.md#answered-questions) questions in the design.
+Q1 to Q22 are the [open](engine.md#open-questions) and [answered](engine.md#answered-questions) questions in the design.
 
 Every step also needs this:
 
@@ -43,7 +43,7 @@ Every step also needs this:
 
 **Goal:** give hosts a stable interface to build on.
 
-**Depends on:** step 2, and answers to Q2, Q4, Q5, Q6, Q13, Q19 and Q21.
+**Depends on:** step 2, and answers to Q2, Q4, Q5, Q6, Q13, Q19, Q21 and Q22.
 
 **Done when:**
 
