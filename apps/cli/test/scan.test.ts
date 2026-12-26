@@ -1,18 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import {
-  chmodSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { auditDirectory } from "@yant/sandbox";
 import { GITLEAKS_VERSION, gitleaks } from "@yant/scanner-gitleaks";
 import {
+  emptyPath,
   engineEnv,
   fakeGithubToken,
   fakePrivateKey,
@@ -29,17 +21,6 @@ import {
 } from "./helpers.ts";
 
 setUpScans();
-
-/** A PATH with nothing on it except bun, env and what the test adds. */
-function emptyPath(tools: Record<string, string> = {}): string {
-  const dir = mkdtempSync(join(temp, "bin-"));
-  symlinkSync(process.execPath, join(dir, "bun"));
-  for (const [name, script] of Object.entries(tools)) {
-    writeFileSync(join(dir, name), `#!/bin/sh\n${script}\n`);
-    chmodSync(join(dir, name), 0o755);
-  }
-  return dir;
-}
 
 describe.skipIf(skipGitleaks)("with gitleaks", () => {
   test("the installed version is the pinned one", () => {

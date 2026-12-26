@@ -67,13 +67,3 @@ export async function osvScan({ files, args = OSV_COMMAND, dataRoot }: OsvScan) 
 export function packagesByPath(report: { results: { source: { path: string }; packages: OsvPackage[] }[] }) {
   return Object.fromEntries(report.results.map(({ source, packages }) => [source.path, packages]));
 }
-
-/** A package-lock.json. Before version 3 npm wrote "dependencies", and since version 2 it writes "packages". */
-export function packageLock(lockfileVersion: 1 | 2 | 3, packages: Record<string, Record<string, unknown>>): string {
-  const installed = Object.entries(packages).map(([name, entry]) => [`node_modules/${name}`, entry]);
-  return JSON.stringify({
-    lockfileVersion,
-    ...(lockfileVersion < 3 ? { dependencies: packages } : {}),
-    ...(lockfileVersion > 1 ? { packages: { "": { name: "app" }, ...Object.fromEntries(installed) } } : {}),
-  });
-}
