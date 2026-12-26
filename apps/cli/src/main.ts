@@ -7,6 +7,7 @@ import { homedir } from "node:os";
 import { parseArgs } from "node:util";
 import { auditDirectory, InputError, resolveDataRoot } from "@yant/sandbox";
 import { gitleaks } from "@yant/scanner-gitleaks";
+import { osv } from "@yant/scanner-osv";
 
 const USAGE = "usage: yant scan <dir> [--out <file>]";
 
@@ -17,7 +18,7 @@ async function main(): Promise<void> {
   const result = await auditDirectory(directory, {
     jobId: randomUUID(),
     tier: "basic",
-    adapters: [gitleaks],
+    adapters: [gitleaks, osv],
     dataRoot,
     log: (message) => console.error(`yant: ${message}`),
     ...(out === undefined ? {} : { ignoreFile: out }),

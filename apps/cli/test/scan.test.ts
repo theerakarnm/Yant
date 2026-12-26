@@ -23,6 +23,7 @@ import {
   scan,
   setUpScans,
   skipGitleaks,
+  skipOsv,
   snapshot,
   temp,
 } from "./helpers.ts";
@@ -47,7 +48,7 @@ describe.skipIf(skipGitleaks)("with gitleaks", () => {
     expect(version).toBe(GITLEAKS_VERSION);
   });
 
-  test("finds a token, reports its place and never prints it", async () => {
+  test.skipIf(skipOsv)("finds a token, reports its place and never prints it", async () => {
     const token = fakeGithubToken();
     const repo = sampleRepo("leaky", token);
     const before = snapshot(repo);
@@ -61,32 +62,39 @@ describe.skipIf(skipGitleaks)("with gitleaks", () => {
     });
     expect(result.stages[0]).toMatchObject({ status: "ok" });
     expect(result.stack.frameworks).toEqual(["nextjs"]);
-    expect(result.score).toMatchObject({ light: "amber", complete: false, categories: { security: 80 } });
+    expect(result.score).toMatchObject({ light: "amber", complete: true, categories: { security: 80 } });
     for (const text of [stdout, stderr]) expect(text).not.toContain(token.slice(4, 16));
     expect(snapshot(repo)).toEqual(before);
     expect(leftovers()).toEqual([]);
   });
 
-  test("a clean repo with unchecked dependencies is not green, and categories nobody checked are null", async () => {
+  test.skipIf(skipOsv)("a clean repo is green, and categories nobody checked are null", async () => {
     const { result } = await scan(sampleRepo("clean"));
     expect(result.findings).toEqual([]);
-    expect(result.stages[0]).not.toHaveProperty("coverageNote");
-    expect(result.stages[1]).toMatchObject({ stage: "B2.dependencies.npm", status: "skipped" });
+    // The first one has a note about the lockfile, which gitleaks skips by its name.
+    expect(result.stages).toMatchObject([
+      { stage: "B2.gitleaks", status: "ok" },
+      { stage: "B2.osv", status: "ok" },
+    ]);
+    expect(result.stages[1]).not.toHaveProperty("coverageNote");
     expect(result.score).toEqual({
       categories: { security: 100, performance: null, quality: null, readiness: null },
-      light: null,
-      complete: false,
+      light: "green",
+      complete: true,
     });
   });
 
-  test("a clean repo without dependencies is green, but not with a lockfile that is missing from the copy", async () => {
-    const repo = sampleRepo("clean");
-    writeFileSync(join(repo, "package.json"), "{}");
-    expect((await scan(repo)).result.score).toMatchObject({ light: "green", complete: true });
-    mkdirSync(join(repo, "web"));
-    symlinkSync("elsewhere", join(repo, "web/yarn.lock"));
-    expect((await scan(repo)).result.score).toMatchObject({ light: null, complete: false });
-  });
+  test.skipIf(skipOsv)(
+    "a clean repo without dependencies is green, but not with a lockfile that is missing from the copy",
+    async () => {
+      const repo = sampleRepo("clean");
+      writeFileSync(join(repo, "package.json"), "{}");
+      expect((await scan(repo)).result.score).toMatchObject({ light: "green", complete: true });
+      mkdirSync(join(repo, "web"));
+      symlinkSync("elsewhere", join(repo, "web/yarn.lock"));
+      expect((await scan(repo)).result.score).toMatchObject({ light: null, complete: false });
+    },
+  );
 
   test("a repo cannot silence the scan, although each way works on plain gitleaks", async () => {
     const plainFindings = (dir: string) => {
@@ -138,7 +146,7 @@ describe.skipIf(skipGitleaks)("with gitleaks", () => {
     expect(moved?.fingerprint).toBe(first?.fingerprint as string);
   });
 
-  test("a private key without a final newline is critical and stays out of the output", async () => {
+  test.skipIf(skipOsv)("a private key without a final newline is critical and stays out of the output", async () => {
     const repo = sampleRepo("clean");
     const key = fakePrivateKey();
     writeFileSync(join(repo, "server.txt"), `first line\n${key.text}`);
@@ -150,6 +158,8 @@ describe.skipIf(skipGitleaks)("with gitleaks", () => {
 
   test("files gitleaks skips by name are reported as a gap", async () => {
     const repo = sampleRepo("clean");
+    rmSync(join(repo, "package-lock.json")); // gitleaks skips it too, so the note would be there without the next file.
+    expect((await scan(repo)).result.stages[0]).not.toHaveProperty("coverageNote");
     writeFileSync(join(repo, "app.browser.js"), `const token = "${fakeGithubToken()}";\n`);
     const { result } = await scan(repo);
     expect(result.stages[0]).toMatchObject({ status: "ok", coverageNote: expect.stringContaining("gitleaks skipped") });

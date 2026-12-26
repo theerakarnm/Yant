@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { type AuditResultV1, auditResultV1Schema } from "@yant/contracts";
+import { buildOsvFixture } from "../../../fixtures/osv-db/build.mts";
 
 export const RUNNER = fileURLToPath(new URL("../../runner/src/main.ts", import.meta.url));
 export const CLI = fileURLToPath(new URL("../src/main.ts", import.meta.url));
@@ -13,12 +14,18 @@ const FIXTURES = fileURLToPath(new URL("../../../fixtures/repos/", import.meta.u
 export const temp = mkdtempSync(join(tmpdir(), "yant-test-"));
 /** The engine makes its copies here, so a scan by somebody else on this machine cannot disturb the checks. */
 const engineTemp = join(temp, "engine");
-export const engineEnv = { TMPDIR: engineTemp };
+/** Holds the invented vulnerability database. The real one changes every day and is not on every machine. */
+export const dataRoot = join(temp, "data");
+export const engineEnv = { TMPDIR: engineTemp, YANT_DATA_DIR: dataRoot };
 
-/** Every test file that scans calls this once. The files share this module, so each one creates and removes the folder. */
+/** Every test file that scans calls this once. The files share this module, so each one creates and removes the folders. */
 export function setUpScans(): void {
   setDefaultTimeout(30_000); // A scan starts two processes, which can take seconds on a busy machine.
-  beforeAll(() => mkdirSync(engineTemp, { recursive: true }));
+  beforeAll(() => {
+    mkdirSync(engineTemp, { recursive: true });
+    buildOsvFixture(dataRoot);
+    chmodSync(dataRoot, 0o755); // The image reads it as another user.
+  });
   afterAll(() => rmSync(temp, { recursive: true, force: true }));
 }
 
@@ -26,6 +33,9 @@ export const gitleaksPath = Bun.which("gitleaks");
 /** Locally these tests may be skipped. In CI they run without the tool and fail, so a broken setup cannot pass. */
 export const skipGitleaks = gitleaksPath === null && !process.env.CI;
 if (skipGitleaks) console.warn("SKIPPED: gitleaks is not on PATH, so the end-to-end scan tests did not run.");
+/** For every test that needs a complete scan. The same rule as for gitleaks. */
+export const skipOsv = Bun.which("osv-scanner") === null && !process.env.CI;
+if (skipOsv) console.warn("SKIPPED: osv-scanner is not on PATH, so the tests of complete scans did not run.");
 
 const pick = (alphabet: string, length: number) =>
   Array.from({ length }, () => alphabet[randomInt(alphabet.length)]).join("");

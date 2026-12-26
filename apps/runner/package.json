@@ -9,6 +9,7 @@
   "dependencies": {
     "@yant/contracts": "workspace:*",
     "@yant/sandbox": "workspace:*",
-    "@yant/scanner-gitleaks": "workspace:*"
+    "@yant/scanner-gitleaks": "workspace:*",
+    "@yant/scanner-osv": "workspace:*"
   }
 }
