@@ -1,6 +1,7 @@
 # Adding a scanner
 
 This guide uses `packages/scanners/gitleaks` as the example.
+`packages/scanners/osv` is the example for a tool that needs installed data, a report that is not SARIF, or a check of what was left out.
 Read "The scanned code is hostile" in [`architecture.md`](architecture.md) first.
 
 ## 1. Learn how the tool behaves
@@ -118,7 +119,7 @@ Without the first half, the test can pass because the trick never worked.
 ## 5. Test it
 
 - Unit tests for `describe`, `toSarif` and `coverage` next to the adapter.
-- An end-to-end test in `apps/cli/test/scan.test.ts` with the real tool.
+- An end-to-end test in `apps/cli/test` with the real tool.
 - A test that needs a vulnerability database builds the invented one with `buildOsvFixture` from `fixtures/osv-db/build.mts`, in a temporary data root. Real data changes every day.
 - Never write a secret-looking string into a file. Use the helpers in `apps/cli/test/helpers.ts`, which build one at runtime.
 
@@ -126,5 +127,6 @@ Without the first half, the test can pass because the trick never worked.
 
 1. Add the adapter to `adapters` in `apps/cli/src/main.ts` and `apps/runner/src/main.ts`, and to their `package.json`.
 2. Install the pinned tool in `images/scan/Dockerfile` with `ADD --checksum`.
-3. Install the same version in `.github/workflows/engine.yml`.
-4. Run `bun run check`, `bun run image:scan` and `bun run test:image`.
+3. Install it in `.github/workflows/engine.yml` too, which reads the version and the checksum from the Dockerfile.
+4. Add it to the test in `apps/cli/test/osv.test.ts` that allows the name of a scanner in the adapter lists only.
+5. Run `bun run check`, `bun run image:scan` and `bun run test:image`.

@@ -10,6 +10,7 @@ This page describes what exists today.
 | `packages/contracts` | `@yant/contracts` | Zod schemas, inferred types, JSON Schema | web standards only |
 | `packages/core` | `@yant/core` | `runAudit`: stages, SARIF normalize, dedup, fingerprint, scoring, stack detection, dependency file list | web standards only |
 | `packages/scanners/gitleaks` | `@yant/scanner-gitleaks` | Describes the gitleaks command and its rules | web standards only |
+| `packages/scanners/osv` | `@yant/scanner-osv` | Describes the osv-scanner command, turns its report into SARIF and finds dependencies it did not check | web standards only |
 | `packages/sandbox` | `@yant/sandbox` | Copies the input, finds installed scanner data, starts processes, cleans up | Node APIs |
 | `apps/cli` | `yant` | `yant scan <dir>` | Node APIs |
 | `apps/runner` | `yant-runner` | `JobManifest` in, `AuditResult` out | Node APIs |
@@ -21,6 +22,7 @@ apps/* -> sandbox, scanners/* -> core -> contracts
 ```
 
 Scanners and `sandbox` never import each other.
+A scanner depends on `@yant/core` and, if needed, on `zod`, and on nothing else.
 The neutral packages must also run in Cloudflare Workers.
 `tsconfig.neutral.json` loads no Bun or Node types and `biome.json` bans their modules and globals, so a mistake fails `bun run check`.
 
@@ -61,7 +63,8 @@ For stronger isolation use the image with `--network none`.
 ## Scanner data
 
 Some tools compare the code with data that has to be installed first, such as a vulnerability database.
-The `yant-scan` image contains osv-scanner and the npm vulnerability database for it, but no adapter uses them yet.
+Today only the osv-scanner adapter does.
+The `yant-scan` image contains the tool and its npm vulnerability database.
 
 An adapter names its data with `dataId`.
 The sandbox looks for `<data root>/<dataId>/data.json`:
@@ -124,7 +127,8 @@ Only `package.json` is also read, as data.
 - The sandbox names every file it leaves out: too large, binary, unreadable, a link or a special file. These names count as well, or a lockfile that is too large would look like no lockfile. Files inside the excluded folders or an unreadable folder are not listed.
 - A `package.json` without dependencies is not a gap, and neither is an old lockfile beside it. One that is broken or missing from the copy counts as one with dependencies.
 
-No adapter lists npm yet, so today every repo with npm dependencies gets an incomplete scan.
+The osv-scanner adapter lists npm, and no adapter lists another ecosystem.
+Today every repo with dependency files of one of the other languages gets an incomplete scan.
 
 ## Findings
 
@@ -155,6 +159,8 @@ The light reads the findings and not the score, so the limit never changes it.
 The weights in `packages/core/src/scoring.ts` are a first guess and not calibrated.
 
 ## Known limits
+
+The limits of the dependency scan are in [`design/engine.md`](design/engine.md#known-limits-of-the-dependency-scan).
 
 - gitleaks 8.30.1 skips some files by name, for example lock files, `*.svg` and names that contain `.br`. The stage then says how many bytes were skipped, but not which files.
 - gitleaks 8.30.1 has no rule for the newer Supabase secret keys or for passwords inside database URLs.

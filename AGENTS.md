@@ -27,7 +27,7 @@ bun run image:scan      # builds the yant-scan image (docker, or CONTAINER_ENGIN
 ```
 
 `dev`, `build`, `lint`, `typecheck`, `test` and `deps:check` belong to the landing site.
-Tests that need gitleaks print a skip message when it is not on `PATH`; CI fails instead.
+Tests that need gitleaks or osv-scanner print a skip message when it is not on `PATH`; CI fails instead.
 
 ## Git hooks
 
@@ -42,6 +42,7 @@ Never bypass a hook with `--no-verify`.
 `apps/*` -> `packages/sandbox`, `packages/scanners/*` -> `packages/core` -> `packages/contracts`
 
 - Scanners and `sandbox` never import each other.
+- A scanner depends on `@yant/core` and, if needed, on `zod`, and on nothing else.
 - `contracts`, `core` and `scanners/*` are runtime neutral: no `Bun.*`, no `node:*`, no `process`, no `fetch`. `tsconfig.neutral.json` and `biome.json` enforce this.
 - Only `sandbox` and `apps/*` touch the filesystem or start processes.
 - Import another package by its name, and declare it in that package's `package.json`. Never add `@yant/*` to the root.
@@ -65,7 +66,7 @@ The site may import `@yant/contracts` only, and it deploys by hand.
 
 ## Adding a scanner
 
-1. Create `packages/scanners/<tool>/` as its own package that depends on `@yant/core` only.
+1. Create `packages/scanners/<tool>/` as its own package that depends on `@yant/core`, and on `zod` if needed.
 2. Implement `ScannerAdapter`: it describes the command and maps rule ids; it never runs anything.
 3. Make sure the scanned repo cannot switch the tool off through config files or comments, and test it.
 4. Install the pinned, checksum-verified tool in `images/scan/Dockerfile`, with any database baked in.
