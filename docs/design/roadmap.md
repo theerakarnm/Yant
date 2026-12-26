@@ -33,7 +33,7 @@ Every step also needs this:
 **Done when:**
 
 - [x] A fixture with two vulnerable packages in one lockfile gives two findings, each with its package name and a severity from the report.
-- [ ] The image finds the same with `--network none`.
+- [x] The image finds the same with `--network none`.
 - [x] A missing database gives a `failed` stage with a `coverageNote`, never a clean result.
 - [x] A test shows that files in the scanned repo cannot switch the scanner off.
 - [x] The result records the date of the database.
