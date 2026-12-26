@@ -11,7 +11,7 @@ Every stage, tool and component has one status:
 | `Planned` | It is decided and has a roadmap step. |
 | `Open` | It needs a decision first. Do not build it. |
 
-Q1 to Q21 refer to [Open questions](#open-questions).
+Q1 to Q22 refer to [Open questions](#open-questions) and [Answered questions](#answered-questions).
 
 ## Purpose and principles
 
@@ -71,9 +71,10 @@ AI passes start only after every tool has finished, because their input is the t
 | B0 directory intake | Copies a directory, applies exclusions and limits, computes the content hash | `Built`: [`workspace.ts`](../../packages/sandbox/src/workspace.ts) |
 | B0 zip intake | Unpacks an archive safely, then continues as for a directory | `Planned`, step 3 |
 | B1 stack, first signals | Detects JavaScript, TypeScript, Next.js and Docker | `Built`: [`stack.ts`](../../packages/core/src/stack.ts) |
+| B1 dependency files | Lists manifests and lockfiles by name, and reports every ecosystem that no scanner checks | `Built`: [`dependency-files.ts`](../../packages/core/src/dependency-files.ts) |
 | B1 stack, other signals | Languages, frameworks, databases, auth providers and deploy targets | `Planned`, with the scanner that needs them |
 | B2 secrets | Runs gitleaks on the current files | `Built`: [`gitleaks`](../../packages/scanners/gitleaks/src/index.ts) |
-| B2 dependencies | Runs osv-scanner on lockfiles, without installing anything | `Planned`, step 2 |
+| B2 dependencies | Runs osv-scanner on npm lockfiles, without installing anything | `Built`: [`osv`](../../packages/scanners/osv/src/index.ts) |
 | B2 code rules | Runs Semgrep with Yant's own rules | `Planned`, step 4 |
 | B2 quick config checks | Committed `.env` files, CORS `*`, debug flags, a service role key in client code, tables created without RLS | `Planned`, step 4 (Q10) |
 | B3 normalize | Validates SARIF, merges duplicates, fingerprints, scores | `Built`: [`run-audit.ts`](../../packages/core/src/run-audit.ts) |
@@ -112,7 +113,7 @@ Rules:
 - Every finding needs evidence: the id of a tool result, or a path, lines and quoted code.
 
 The v1 contracts cannot express some of this design yet.
-Q2, Q4, Q5, Q6, Q13 and Q14 list the gaps, and roadmap step 3 closes them before the freeze.
+Q2, Q4, Q5, Q6 and Q13 list the gaps, and roadmap step 3 closes them before the freeze.
 
 ## Scanner adapters and tool matrix
 
@@ -126,7 +127,7 @@ Versions are pinned in the adapter and in the image, because an unpinned tool ch
 | Tool | Finds | Stage | Image | Status |
 | --- | --- | --- | --- | --- |
 | [gitleaks](https://github.com/gitleaks/gitleaks) | Secrets in current files | B2 | `yant-scan` | `Built`: [adapter](../../packages/scanners/gitleaks/src/index.ts) |
-| [osv-scanner](https://github.com/google/osv-scanner) | Dependencies with known vulnerabilities | B2 | `yant-scan` | `Planned`, step 2 |
+| [osv-scanner](https://github.com/google/osv-scanner) | npm packages with known vulnerabilities | B2 | `yant-scan` | `Built`: [adapter](../../packages/scanners/osv/src/index.ts) |
 | [Semgrep CE](https://semgrep.dev/docs/) with Yant's rules | Injection, XSS, unsafe `eval`, auth patterns, mistakes typical for AI-written code | B2 | `yant-scan` | `Planned`, step 4 |
 | Semgrep taint rules | Data flow from input to a dangerous call, per stack | F1 | `yant-deep` | `Open` (Q17) |
 | [splinter](https://github.com/supabase/splinter) | RLS switched off, loose grants, foreign keys without an index | F1 | `yant-deep` | `Planned`, step 6 |
@@ -141,9 +142,9 @@ Versions are pinned in the adapter and in the image, because an unpinned tool ch
 | [Lighthouse CI](https://web.dev/articles/lighthouse-ci) | LCP, CLS, TBT, resource size | F2 | `yant-deep` | `Planned`, step 9 |
 | [Checkov](https://www.checkov.io), [Bandit](https://bandit.readthedocs.io), [ESLint security plugin](https://github.com/eslint-community/eslint-plugin-security), ESLint, [Ruff](https://docs.astral.sh/ruff/), [fallow](https://docs.fallow.tools) | IaC, Python, JavaScript lint, code quality | F1 | `yant-deep` | `Open` (Q17) |
 
-Known behavior to handle in the adapter:
+Known behavior that an adapter handles or has to handle:
 
-- **osv-scanner:** `--offline` uses a local database and sends nothing out ([docs](https://google.github.io/osv-scanner/usage/offline-mode/)). Its SARIF has no line numbers ([source](https://github.com/google/osv-scanner/blob/main/internal/output/sarif.go)), and `core` rejects a result without them (Q3).
+- **osv-scanner:** `--offline` uses a local database and sends nothing out ([docs](https://google.github.io/osv-scanner/usage/offline-mode/)). Its SARIF has no line numbers ([source](https://github.com/google/osv-scanner/blob/main/internal/output/sarif.go)) and does not say which packages are for development only, so the adapter reads the JSON report and builds the SARIF for `core` itself. A repo can add packages, hide lockfiles or ignore vulnerabilities with files of its own, so the adapter switches those files off and tests it. The exit code does not tell whether every lockfile was read, so the adapter compares the report with the list of dependency files.
 - **Semgrep:** a repo can hide code with `.semgrepignore` and `nosemgrep` comments ([docs](https://semgrep.dev/docs/ignoring-files-folders-code)), so both must be switched off and tested. The rules published by Semgrep may not be offered to others as a service ([license](https://semgrep.dev/legal/rules-license/)), so the engine ships only its own rules in `rules/semgrep/`.
 - **splinter:** it is a SQL query, so it needs a temporary Postgres with the repo's migrations applied. It checks structure and cannot tell whether a policy is correct ([explanation](https://www.guardlayer.io/blog/supabase-security-advisor)). That part belongs to the AI passes.
 - **Trivy:** its config checks are embedded in the binary and work without network ([docs](https://trivy.dev/docs/latest/guide/advanced/air-gap/)).
@@ -155,10 +156,46 @@ Known behavior to handle in the adapter:
 SAST cannot see missing business logic such as an absent ownership check ([course notes](https://web.cecs.pdx.edu/~dmcgrath/courses/Su26/secdevops/sast.html)).
 This is why the Full tier has AI passes and why a clean Basic result is not proof of safety.
 
+### Known limits of the dependency scan
+
+osv-scanner reads lockfiles, and the engine never looks at what is really installed.
+
+- **The scan trusts the versions written in a lockfile.**
+  It does not compare them with `package.json`, so an edited lockfile can hide a vulnerable package.
+- **`portal:` and `link:` folders in a `yarn.lock` of Yarn 2 or later are skipped without a note.**
+  Yarn gives them the same version as the repo's own packages, also when the folder holds somebody else's code.
+- **A git URL without a commit is matched like a registry package,** by its name, and by its version when the lockfile has one.
+  The code behind the URL can differ from the published package.
+  A git package with a commit is reported as not checked.
+- **A vendored `file:` tarball in a `package-lock.json` or `pnpm-lock.yaml` is never matched,** and next to other packages there is no note about it.
+  In a `yarn.lock` or `bun.lock` it is matched like a registry package.
+- **A package that `bun.lock` takes from a tarball URL is never matched,** because the tool reports it without a version.
+  There is no note either, because only a `package-lock.json` tells whether a package without a version comes from the registry.
+- **`fixedVersion` can still be vulnerable.**
+  For each advisory the adapter takes the lowest fixed version above the installed one, and then the highest of these.
+  It does not check that version again, and an advisory can have a second affected range that contains it.
+  The field is absent when one advisory has no such version, or when the installed version is not strict semver.
+- **A report over 20 MiB fails the stage and its findings are lost.**
+  The limit is the same for every tool.
+  A very large lockfile, or a large one with many vulnerable packages, can reach it.
+- **.NET and Dart dependencies are not noticed,** like those of every other language without a row in [Stack-based tool selection](#stack-based-tool-selection).
+  A repo with only these can get a complete scan and a green light.
+- **A `pnpm-workspace.yaml` without a `package.json` beside it is not seen as a workspace.**
+  Its packages are then reported as not checked, although the lockfile covers them.
+- **A workspace root with a readable lockfile covers every folder below it.**
+  The patterns for its members are not read, so an app in there that is no member and has no lockfile is not reported.
+
+How packages for development only are treated today:
+
+- A high or critical advisory about such a package counts as `medium`, except when it is malware.
+- Every package in a `pnpm-lock.yaml` counts as production, because the tool can mark one as development only although production uses it too.
+- Every package in a `yarn.lock` or `bun.lock` counts as production, because the tool reports no such mark for these files.
+
 ## Stack-based tool selection
 
 B1 builds a [`StackProfile`](../../packages/contracts/src/audit-result.ts) from file names and manifests, which are parsed as data.
-Each adapter answers `appliesTo(stack)`, and a scanner that does not apply is recorded as `skipped`.
+Each adapter answers `appliesTo(target)`, where the target holds the stack, the dependency files and the size of the copy.
+A scanner that does not apply is recorded as `skipped`.
 This keeps irrelevant rules out of the result and makes the choice visible.
 
 | Signal | Sets | Turns on | Status |
@@ -166,10 +203,10 @@ This keeps irrelevant rules out of the result and makes the choice visible.
 | Any repo | - | gitleaks | `Built`: [adapter](../../packages/scanners/gitleaks/src/index.ts) |
 | `package.json`, with `typescript` or `next` as a dependency | language, framework | Nothing yet | `Built`: [`stack.ts`](../../packages/core/src/stack.ts) |
 | A file named `Dockerfile` | `hasDocker` | Nothing yet; later hadolint and Trivy | `Built`: [`stack.ts`](../../packages/core/src/stack.ts) |
-| Lockfiles | - | osv-scanner | `Planned`, step 2 |
+| A `package.json` with dependencies, or an npm lockfile without a `package.json` beside it | - | osv-scanner | `Built`: [`coverage.ts`](../../packages/scanners/osv/src/coverage.ts) |
+| A manifest or lockfile of Python, Go, PHP, Ruby, Rust or Java | - | Nothing; a `skipped` stage says that nobody checked it, and the scan is not complete. Python tools are Q17 | `Built`: [`dependency-files.ts`](../../packages/core/src/dependency-files.ts) |
 | `supabase/` | database, auth provider | RLS rules, splinter | `Planned`, steps 4 and 6 |
 | `firebase.json`, `prisma/schema.prisma`, `next.config.*` | database, framework | Rules for that stack | `Planned`, step 4 (Q9) |
-| `requirements.txt` | language | osv-scanner; Python tools are Q17 | `Planned`, step 2 |
 
 ## Workspace and sandbox safety
 
@@ -187,16 +224,16 @@ This keeps irrelevant rules out of the result and makes the choice visible.
 | `yant scan --deep` | Runs the deep stages from the CLI | `Open` (Q16) |
 | `yant-runner`, stage `scan` | Reads a manifest, writes the result in one step | `Built`: [runner](../../apps/runner/src/main.ts) |
 | `yant-runner`, stages `deep` and `ai-pass` | The same for the Full tier | `Planned`, steps 6 and 7 |
-| `yant-scan` image | Static scanners and the runner, not as root | `Built`: [Dockerfile](../../images/scan/Dockerfile) |
+| `yant-scan` image | Static scanners, the npm vulnerability database and the runner, not as root | `Built`: [Dockerfile](../../images/scan/Dockerfile) |
 | `yant-deep` image | Everything in `yant-scan` plus deep tools, Postgres and build tools | `Planned`, step 6 |
-| Database refresh | A scheduled image rebuild with new vulnerability data | `Planned`, step 2 (Q19) |
+| Database refresh | A scheduled workflow builds the image with a new database and tests it. It publishes nothing; how users get a new image is Q19, step 3 | `Built`: [`nightly.yml`](../../.github/workflows/nightly.yml) |
 
 Decisions:
 
 - **Vulnerability databases are baked into the image.** The scan stage can then run without any network, and is faster.
 - **There are two images.** Basic stays small, and only Full carries a database server and build tools.
 - **The content hash ignores excluded files.** Reinstalling dependencies does not change the result.
-- **A host may cache a stage** by content hash, stage, tool version and ruleset version. The key also needs the database version, or a cached result would hide a new vulnerability (Q14).
+- **A host may cache a stage** by content hash, stage, tool version, ruleset version and `dataPublishedAt`. Without that date a cached result would hide a new vulnerability. One gap is not solved yet: the content hash covers copied files only, so it stays the same when a lockfile is added that is a link or too large to copy. A new scan reports that lockfile as not checked, and a cached result does not ([Q22](#open-questions)).
 
 ## AI harness
 
@@ -250,6 +287,7 @@ Status: `Planned`, step 7.
 | Rule | Why | Status |
 | --- | --- | --- |
 | Four categories start at 100 and lose points by severity and confidence of open findings | One number per topic is easy to follow | `Built`: [`scoring.ts`](../../packages/core/src/scoring.ts) |
+| One tool can take at most 50 points from a category. The light ignores this limit | A long list from one tool must not hide what another one found | `Built`: [`scoring.ts`](../../packages/core/src/scoring.ts) |
 | One critical finding is red, one high finding is amber, otherwise green | An average could look good next to a serious hole | `Built`: [`scoring.ts`](../../packages/core/src/scoring.ts) |
 | `null` when nothing checked a category, or when an incomplete scan found nothing serious | Unchecked must not look clean | `Built`: [`scoring.ts`](../../packages/core/src/scoring.ts) |
 | Weights calibrated against real audits | Today's weights are a first guess | `Planned`, step 5 |
@@ -264,6 +302,7 @@ ASVS levels are cumulative, so level 2 includes level 1 ([overview](https://qual
 | Rule | Why | Status |
 | --- | --- | --- |
 | Findings from different tools with the same path, CWE and nearby lines become one, and every source is kept | One problem should be listed once | `Built`: [`dedup.ts`](../../packages/core/src/dedup.ts) |
+| All advisories about one version of a package in one lockfile become one finding | The fix is one upgrade | `Built`: [`dedup.ts`](../../packages/core/src/dedup.ts), [`results.ts`](../../packages/scanners/osv/src/results.ts) |
 | Agreement between tools raises confidence | Two independent tools are rarely wrong together | `Open` (Q18) |
 | A fingerprint contains no line number | A later scan can match a finding after the code moved | `Built`: [`fingerprint.ts`](../../packages/core/src/fingerprint.ts) |
 
@@ -294,8 +333,12 @@ A raw secret can never appear, because the result does not contain one.
 
 | Case | Behavior | Status |
 | --- | --- | --- |
-| A tool crashes or writes an unreadable report | One retry, then `failed` with a `coverageNote` | `Built`: [`run-audit.ts`](../../packages/core/src/run-audit.ts) |
+| A tool crashes or writes an unreadable report. Every exit code that the adapter does not list is a crash | One retry, then `failed` with a `coverageNote` | `Built`: [`run-audit.ts`](../../packages/core/src/run-audit.ts) |
+| A tool ends with an exit code that its adapter lists as a failure | `failed` with the note of the adapter. The report stays closed, and the adapter decides about a retry | `Built`: [`run-audit.ts`](../../packages/core/src/run-audit.ts), [`osv`](../../packages/scanners/osv/src/index.ts) |
 | A tool times out or is not installed | No retry, because the result would be the same | `Built`: [`run-audit.ts`](../../packages/core/src/run-audit.ts) |
+| The database of a tool is not installed | `failed` with a `coverageNote`, and the tool never starts | `Built`: [`run-audit.ts`](../../packages/core/src/run-audit.ts) |
+| A tool finishes, but a dependency file or a package was not checked | `failed` with a `coverageNote`, no retry, and the findings stay | `Built`: [`coverage.ts`](../../packages/scanners/osv/src/coverage.ts) |
+| An adapter throws | Its stage is `failed`, and the other scanners finish | `Built`: [`run-audit.ts`](../../packages/core/src/run-audit.ts) |
 | The time budget of the job runs out | Remaining work ends as `timeout`, and finished stages are kept | `Built`: [`run-audit.ts`](../../packages/core/src/run-audit.ts) |
 | A tool skips files on its own | The stage stays `ok` with a `coverageNote` | `Built`: [`gitleaks`](../../packages/scanners/gitleaks/src/index.ts) |
 | Bad input or an engine error | Exit code 2 and no result | `Built`: [CLI](../../apps/cli/src/main.ts), [runner](../../apps/runner/src/main.ts) |
@@ -329,15 +372,67 @@ For parts that exist, this page describes the code:
 | Manifest and result schemas | Unknown fields allowed | Strict, unknown fields rejected |
 | Stack detection | Many manifests and config files | `package.json` and Dockerfile names |
 | Finding filter | Findings in tests, fixtures and examples are dropped | Kept |
-| Fingerprint | Rule, path and normalized surrounding code | Tool, rule, path, masked first line, and a counter for identical lines |
+| Fingerprint | Rule, path and normalized surrounding code | Tool, rule, path, masked first line, and a counter for identical lines. For a package: tool, path, name and version |
 | Agreement between tools | Raises confidence | The most serious report wins, and confidence stays the same |
 | Secrets | Masked, with the last four characters visible | Never in the result, not even in part |
-| Retry | Once for every tool failure | Not after a timeout or for a missing tool |
+| Retry | Once for every tool failure | Not after a timeout, for a missing tool or database, or for a failure the adapter marks as final |
 | Coverage note | When a stage fails or is skipped | Also on an `ok` stage that left something out |
 | Score | Overall score and categories | Categories only |
 | Traffic light | Red, amber, green | Also `null` when the scan was incomplete |
 | Score weights | In a config file | A constant in the code |
 | Ruleset version | Part of the cache key | Not recorded |
+
+## Adapter verdict
+
+osv-scanner is the second scanner, so it shows whether `ScannerAdapter` fits a tool that is not like gitleaks.
+
+**Verdict: Pass with fixes.**
+
+- It is not a plain pass, because existing parts changed: members of the interface were replaced, a location can have no line, and the score has a limit per tool.
+- These changes are general, and gitleaks runs on the same changed interface and scoring.
+- It is not a fail: a search of `core`, `sandbox` and the apps found no branch for one tool, no second adapter interface and no way around `runAudit`.
+- A [test](../../apps/cli/test/osv.test.ts) checks that code in `core` and `sandbox` names no scanner outside a comment, and that each app names one only to register it.
+
+Two things are worth knowing before the contract freeze.
+`core` knows the file names of npm and its workspaces, which are facts about the ecosystem and not about a tool, but only the osv-scanner adapter reads `workspaceRoot` today.
+gitleaks uses none of the added parts for databases, packages and identities, so only one real tool has tried them.
+
+Every shared change the second adapter needed, outside `packages/scanners/osv`:
+
+| File | Reason | Would Semgrep need it too? |
+| --- | --- | --- |
+| `packages/contracts/src/audit-result.ts` | A stage records the date of its database | No, its rules have no such date |
+| `packages/contracts/src/finding.ts` | A finding names a package, its versions and its CVE ids | No |
+| `packages/contracts/src/common.ts` | A location can have no line | No, it reports lines |
+| `packages/contracts/schemas/audit-result.v1.json` | Generated from the three files above | No |
+| `packages/core/src/scanner.ts` | `describe` gets the whole result, `exitCodes` replaces the list of good codes, `coverage` can fail a stage, and `appliesTo` gets the dependency files | In part: `coverage` for files it could not parse, and `exitCodes` for its [documented failures](https://semgrep.dev/docs/cli-reference) |
+| `packages/core/src/scanner.ts` | New members: `ecosystems`, `dataId`, `dataDir`, `sourceRoot` and `env` | Only an empty `ecosystems` |
+| `packages/core/src/run-audit.ts` | A failed stage can keep its findings, and an adapter that throws fails only its own stage | Yes |
+| `packages/core/src/run-audit.ts` | Looks up the database, and adds a stage for every ecosystem nobody checks | No |
+| `packages/core/src/dependency-files.ts`, `stack.ts` | Lists manifests and lockfiles, and reads each `package.json` once for both | No |
+| `packages/core/src/sarif.ts` | Checks what `describe` returns, because it can now hold text from the report | Yes |
+| `packages/core/src/sarif.ts`, `dedup.ts`, `fingerprint.ts` | A result without a line, and an identity that decides what merges | No |
+| `packages/core/src/scoring.ts` | One tool takes at most 50 points from a category | Yes |
+| `packages/core/src/ports.ts`, `index.ts` | The new port, the new workspace fields and the new types | No |
+| `packages/sandbox/src/command.ts` | Adds variables for a tool, and opens a report only after an exit code that allows it | In part: the exit codes |
+| `packages/sandbox/src/scanner-data.ts`, `data-root.ts`, `audit-directory.ts`, `index.ts`, `package.json` | Finds an installed database, and checks its description with `zod` | No |
+| `packages/sandbox/src/workspace.ts` | Names the files it leaves out, and gives the absolute path of the copy | No |
+| `packages/scanners/gitleaks/src/index.ts` | Moved to the changed interface | No, it starts with that interface |
+| `apps/cli`, `apps/runner`: `src/main.ts`, `package.json` | Registers the adapter, and picks the data folder | In part: the registration |
+| `images/scan/Dockerfile` | Installs the tool and its database | In part: the tool |
+| `scripts/fetch-osv-db.mts`, `.dockerignore` | Downloads the database for the image and for local use | No |
+| `.github/workflows/engine.yml` | Installs the tool for the tests, and can build with a new database | In part: the tool |
+| `.github/workflows/nightly.yml` | Builds with a new database every night | No |
+| `package.json` | Commands to download the database, and `test:image` runs every image test | No |
+| `biome.json` | Checks the invented advisories | No |
+| `bun.lock` | The new package | Yes |
+| `fixtures/osv-db` | An invented database, because the real one changes every day | No |
+| `fixtures/repos` | A lockfile for each sample repo, so its scan stays complete | No |
+| Tests in `packages/contracts`, `packages/core`, `packages/sandbox`, `packages/scanners/gitleaks` and `scripts` | Cover the changes above | In part: for what it uses |
+| Tests in `apps/cli`, `apps/runner` and `images/scan` | Scan with both tools, in the CLI, the runner and the image | Yes, cases of its own |
+| `AGENTS.md`, `README.md`, `docs` | Describe the interface, the tool and its limits | In part: the tool and its limits |
+
+The last column is an estimate, because no Semgrep adapter exists yet.
 
 ## Open questions
 
@@ -346,8 +441,7 @@ Each question names the roadmap step that needs the answer.
 | | Question | Needed by |
 | --- | --- | --- |
 | Q1 | Hard rule 1 in [`AGENTS.md`](../../AGENTS.md) says scanned code is never executed. F2 executes it, splinter needs the repo's migrations, and knip loads its config. Is there an exception for `yant-deep` only? The rule stands until a human approves one. | Step 6 |
-| Q2 | Findings and evidence require a file and line. How are "the build fails", "there are no tests", a Lighthouse value or a database lint expressed? | Step 3 |
-| Q3 | `describe(ruleId)` knows only the rule. Where do a package name, a fixed version and a severity from the report come from? How do vulnerabilities in one lockfile stay separate, when `core` requires a line and merges results of one tool that start at the same place? | Step 2 |
+| Q2 | Findings and evidence require a file. How are "the build fails", "there are no tests", a Lighthouse value or a database lint expressed? | Step 3 |
 | Q4 | The manifest cannot name an AI pass or point to an earlier result, and `deep` is one stage although F1 and F2 need different networks. Is it split into two stages? | Step 3 |
 | Q5 | `AuditResultV1` has no place for the Basic summary. Is it a field, or a separate payload? | Step 3 |
 | Q6 | Scoring counts only `open` findings, so a critical AI finding in `needs_review` does not change the light. Is that intended? And how is a secret inside `codeEvidence.text` masked while the quote can still be checked? | Step 3 |
@@ -358,7 +452,6 @@ Each question names the roadmap step that needs the answer.
 | Q11 | Are findings in tests and fixtures dropped, lowered or marked? A real secret in a test file is still leaked, and a dropped finding needs a `coverageNote`. | Step 4 |
 | Q12 | Who maps rules to ASVS items, which level 2 items are included, and where does the checklist live in the result? | Step 5 |
 | Q13 | How is the overall score computed, and what is it when a category is `null`? Where does the project name come from, and which finding statuses are listed? | Step 3 |
-| Q14 | Where are the ruleset version and the vulnerability database version recorded? | Step 2 |
 | Q15 | In F2, code from the repo runs in the same container as the engine. How is it kept from changing results, for example with a separate user? | Step 9 |
 | Q16 | Does `yant scan --deep` require a container? Without one, the scanned code would run as the current user. | Step 6 |
 | Q17 | Are Semgrep taint rules, Checkov, Bandit, ESLint, Ruff, fallow and `EXPLAIN` in scope? No roadmap step covers them. The original also bakes in Trivy's vulnerability database, but names no check that uses it. | Step 8 |
@@ -366,3 +459,11 @@ Each question names the roadmap step that needs the answer.
 | Q19 | Which license applies to the first release? Who publishes the packages and images, and how often is the vulnerability database rebuilt? The original suggests every night. | Step 3 |
 | Q20 | What does the Basic summary return without a model, as in the CLI, or when the call fails? | Step 5 |
 | Q21 | What are the limits for zip files and for the repo size of each tier? | Step 3 |
+| Q22 | The content hash covers copied files only. How does a cache key notice a lockfile that is left out of the copy, because it is a link or too large? | Step 3 |
+
+### Answered questions
+
+| | Question | Answer |
+| --- | --- | --- |
+| Q3 | Where do a package name, a fixed version and a severity from the report come from, and how do vulnerabilities in one lockfile stay separate? | `describe` gets the whole result with the properties that `toSarif` left on it, not only the rule. A finding has a `package` field. A location can have no line, and an adapter can name what a result is about, which alone decides what merges: [`scanner.ts`](../../packages/core/src/scanner.ts), [`dedup.ts`](../../packages/core/src/dedup.ts). |
+| Q14 | Where are the ruleset version and the vulnerability database version recorded? | A stage has the date of its database in `dataPublishedAt`: [`audit-result.ts`](../../packages/contracts/src/audit-result.ts). There is no field for a ruleset version. gitleaks uses the rules inside its pinned version, so `toolVersion` covers them. A tool with separate rules, such as Semgrep in step 4, has to record their version as well. |

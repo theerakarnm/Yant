@@ -8,7 +8,8 @@
   },
   "dependencies": {
     "@yant/sandbox": "workspace:*",
-    "@yant/scanner-gitleaks": "workspace:*"
+    "@yant/scanner-gitleaks": "workspace:*",
+    "@yant/scanner-osv": "workspace:*"
   },
   "devDependencies": {
     "@yant/contracts": "workspace:*"

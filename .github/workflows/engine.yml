@@ -7,6 +7,7 @@ on:
       - ".dockerignore"
       - ".githooks/**"
       - ".github/workflows/engine.yml"
+      - ".github/workflows/nightly.yml"
       - "apps/cli/**"
       - "apps/runner/**"
       - "biome.json"
@@ -19,6 +20,12 @@ on:
       - "tsconfig*"
   pull_request:
     paths: *engine-paths
+  workflow_call:
+    inputs:
+      fresh-database:
+        description: Download the vulnerability database again instead of using a cached one
+        type: boolean
+        required: true
 
 permissions:
   contents: read
@@ -34,20 +41,25 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: 1.4.4
-      # Version and checksum are read from the Dockerfile, so CI and the image cannot drift apart.
-      - name: Install gitleaks
+      # Versions and checksums are read from the Dockerfile, so CI and the image cannot drift apart.
+      - name: Install gitleaks and osv-scanner
         run: |
-          url=$(grep -oE 'https://github.com/gitleaks/[^ ]+\.tar\.gz' images/scan/Dockerfile)
-          sha=$(grep -oE 'checksum=sha256:[0-9a-f]{64}' images/scan/Dockerfile | cut -d: -f2)
-          curl -fsSL -o "$RUNNER_TEMP/gitleaks.tar.gz" "$url"
-          echo "$sha  $RUNNER_TEMP/gitleaks.tar.gz" | sha256sum --check
+          download() {
+            url=$(grep -oE "$1" images/scan/Dockerfile)
+            sha=$(grep -B1 -F "$url" images/scan/Dockerfile | grep -oE 'checksum=sha256:[0-9a-f]{64}' | cut -d: -f2)
+            curl -fsSL -o "$2" "$url"
+            echo "$sha  $2" | sha256sum --check
+          }
           mkdir "$RUNNER_TEMP/bin"
+          download 'https://github.com/gitleaks/[^ ]+\.tar\.gz' "$RUNNER_TEMP/gitleaks.tar.gz"
           tar -xzf "$RUNNER_TEMP/gitleaks.tar.gz" -C "$RUNNER_TEMP/bin" gitleaks
+          download 'https://github.com/google/osv-scanner/[^ ]+' "$RUNNER_TEMP/bin/osv-scanner"
+          chmod +x "$RUNNER_TEMP/bin/osv-scanner"
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
       - run: bun install --frozen-lockfile
       - run: bun run check
       - name: Import the packed packages in plain Node
         run: bun run build:engine && bun run test:packed
-      - run: bun run image:scan
+      - run: bun run ${{ inputs.fresh-database && 'image:scan:fresh' || 'image:scan' }}
       - name: Test the image without network
         run: bun run test:image

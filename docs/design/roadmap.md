@@ -2,7 +2,7 @@
 
 This is the build order for [`engine.md`](engine.md).
 Work on one step at a time, and do not start a step before the ones it depends on are done.
-Q1 to Q21 are the [open questions](engine.md#open-questions) in the design.
+Q1 to Q22 are the [open](engine.md#open-questions) and [answered](engine.md#answered-questions) questions in the design.
 
 Every step also needs this:
 
@@ -28,22 +28,22 @@ Every step also needs this:
 
 **Goal:** find vulnerable dependencies without network and without installing anything.
 
-**Depends on:** step 1, and answers to Q3 and Q14.
+**Depends on:** step 1, and answers to Q3 and Q14, which are [answered](engine.md#answered-questions).
 
 **Done when:**
 
-- [ ] A fixture with two vulnerable packages in one lockfile gives two findings, each with its package name and a severity from the report.
-- [ ] The image finds the same with `--network none`.
-- [ ] A missing database gives a `failed` stage with a `coverageNote`, never a clean result.
-- [ ] A test shows that files in the scanned repo cannot switch the scanner off.
-- [ ] The result records the version of the database.
-- [ ] A scheduled rebuild refreshes the database in the image.
+- [x] A fixture with two vulnerable packages in one lockfile gives two findings, each with its package name and a severity from the report.
+- [x] The image finds the same with `--network none`.
+- [x] A missing database gives a `failed` stage with a `coverageNote`, never a clean result.
+- [x] A test shows that files in the scanned repo cannot switch the scanner off.
+- [x] The result records the date of the database.
+- [ ] The scheduled workflow has built and tested the image with a new database. GitHub runs it only from the default branch, and it publishes nothing, because Q19 belongs to step 3.
 
 ## 3. Safe zip intake, `buildReportModel`, contract freeze, first package release
 
 **Goal:** give hosts a stable interface to build on.
 
-**Depends on:** step 2, and answers to Q2, Q4, Q5, Q6, Q13, Q19 and Q21.
+**Depends on:** step 2, and answers to Q2, Q4, Q5, Q6, Q13, Q19, Q21 and Q22.
 
 **Done when:**
 

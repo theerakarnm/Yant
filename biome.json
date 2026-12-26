@@ -11,6 +11,7 @@
       "apps/cli/**",
       "apps/runner/**",
       "images/**",
+      "fixtures/osv-db/**",
       "!packages/**/dist",
       "!packages/contracts/schemas",
       "*.json",

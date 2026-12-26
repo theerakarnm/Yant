@@ -1,18 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import {
-  chmodSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { auditDirectory } from "@yant/sandbox";
 import { GITLEAKS_VERSION, gitleaks } from "@yant/scanner-gitleaks";
 import {
+  emptyPath,
   engineEnv,
   fakeGithubToken,
   fakePrivateKey,
@@ -23,22 +15,12 @@ import {
   scan,
   setUpScans,
   skipGitleaks,
+  skipOsv,
   snapshot,
   temp,
 } from "./helpers.ts";
 
 setUpScans();
-
-/** A PATH with nothing on it except bun, env and what the test adds. */
-function emptyPath(tools: Record<string, string> = {}): string {
-  const dir = mkdtempSync(join(temp, "bin-"));
-  symlinkSync(process.execPath, join(dir, "bun"));
-  for (const [name, script] of Object.entries(tools)) {
-    writeFileSync(join(dir, name), `#!/bin/sh\n${script}\n`);
-    chmodSync(join(dir, name), 0o755);
-  }
-  return dir;
-}
 
 describe.skipIf(skipGitleaks)("with gitleaks", () => {
   test("the installed version is the pinned one", () => {
@@ -47,7 +29,7 @@ describe.skipIf(skipGitleaks)("with gitleaks", () => {
     expect(version).toBe(GITLEAKS_VERSION);
   });
 
-  test("finds a token, reports its place and never prints it", async () => {
+  test.skipIf(skipOsv)("finds a token, reports its place and never prints it", async () => {
     const token = fakeGithubToken();
     const repo = sampleRepo("leaky", token);
     const before = snapshot(repo);
@@ -67,16 +49,33 @@ describe.skipIf(skipGitleaks)("with gitleaks", () => {
     expect(leftovers()).toEqual([]);
   });
 
-  test("a clean repo is green, and categories nobody checked are null", async () => {
+  test.skipIf(skipOsv)("a clean repo is green, and categories nobody checked are null", async () => {
     const { result } = await scan(sampleRepo("clean"));
     expect(result.findings).toEqual([]);
-    expect(result.stages[0]).not.toHaveProperty("coverageNote");
+    // The first one has a note about the lockfile, which gitleaks skips by its name.
+    expect(result.stages).toMatchObject([
+      { stage: "B2.gitleaks", status: "ok" },
+      { stage: "B2.osv", status: "ok" },
+    ]);
+    expect(result.stages[1]).not.toHaveProperty("coverageNote");
     expect(result.score).toEqual({
       categories: { security: 100, performance: null, quality: null, readiness: null },
       light: "green",
       complete: true,
     });
   });
+
+  test.skipIf(skipOsv)(
+    "a clean repo without dependencies is green, but not with a lockfile that is missing from the copy",
+    async () => {
+      const repo = sampleRepo("clean");
+      writeFileSync(join(repo, "package.json"), "{}");
+      expect((await scan(repo)).result.score).toMatchObject({ light: "green", complete: true });
+      mkdirSync(join(repo, "web"));
+      symlinkSync("elsewhere", join(repo, "web/yarn.lock"));
+      expect((await scan(repo)).result.score).toMatchObject({ light: null, complete: false });
+    },
+  );
 
   test("a repo cannot silence the scan, although each way works on plain gitleaks", async () => {
     const plainFindings = (dir: string) => {
@@ -111,7 +110,8 @@ describe.skipIf(skipGitleaks)("with gitleaks", () => {
     const repo = sampleRepo("clean");
     writeFileSync(join(repo, ".env"), ["A", "B", "C", "D"].map((name) => `${name}=${fakeGithubToken()}\n`).join(""));
     const { result } = await scan(repo);
-    expect(result.findings.map((finding) => finding.location.startLine)).toEqual([1, 2, 3, 4]);
+    const lines = [1, 2, 3, 4].map((startLine) => ({ startLine }));
+    expect(result.findings.map((finding) => finding.location)).toMatchObject(lines);
     expect(new Set(result.findings.map((finding) => finding.fingerprint)).size).toBe(4);
   });
 
@@ -123,11 +123,11 @@ describe.skipIf(skipGitleaks)("with gitleaks", () => {
     lines.splice(2, 0, ...Array(10).fill("console.log('new');"));
     writeFileSync(file, lines.join("\n"));
     const moved = (await scan(repo)).result.findings[0];
-    expect(moved?.location.startLine).toBe(13);
+    expect(moved?.location).toMatchObject({ startLine: 13 });
     expect(moved?.fingerprint).toBe(first?.fingerprint as string);
   });
 
-  test("a private key without a final newline is critical and stays out of the output", async () => {
+  test.skipIf(skipOsv)("a private key without a final newline is critical and stays out of the output", async () => {
     const repo = sampleRepo("clean");
     const key = fakePrivateKey();
     writeFileSync(join(repo, "server.txt"), `first line\n${key.text}`);
@@ -139,6 +139,8 @@ describe.skipIf(skipGitleaks)("with gitleaks", () => {
 
   test("files gitleaks skips by name are reported as a gap", async () => {
     const repo = sampleRepo("clean");
+    rmSync(join(repo, "package-lock.json")); // gitleaks skips it too, so the note would be there without the next file.
+    expect((await scan(repo)).result.stages[0]).not.toHaveProperty("coverageNote");
     writeFileSync(join(repo, "app.browser.js"), `const token = "${fakeGithubToken()}";\n`);
     const { result } = await scan(repo);
     expect(result.stages[0]).toMatchObject({ status: "ok", coverageNote: expect.stringContaining("gitleaks skipped") });
@@ -174,6 +176,7 @@ describe("without a working gitleaks", () => {
         tier: "basic",
         maxMinutes: 1 / 60,
         adapters: [gitleaks],
+        dataRoot: join(temp, "no-data"),
         log: () => {},
       });
       expect(result.stages[0]).toMatchObject({ status: "timeout", coverageNote: expect.any(String) });

@@ -18,6 +18,8 @@ const stageFields = {
   toolVersion: z.string().min(1),
   durationMs: z.number().nonnegative(),
   costUsd: z.number().nonnegative(),
+  /** When the data the tool compares against was published, for tools that use any. Old data misses new problems. */
+  dataPublishedAt: z.iso.datetime().optional(),
 };
 
 /** `coverageNote` says what was not checked. It is required unless the stage is ok, and allowed when it is. */
