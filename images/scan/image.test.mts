@@ -6,11 +6,12 @@ import {
   dataRoot,
   fakeGithubToken,
   makeStore,
+  packageLock,
   readResult,
   scan,
   snapshot,
 } from "../../apps/cli/test/helpers.ts";
-import { container, osvScan, packageLock, packagesByPath, setUpContainers } from "./helpers.mts";
+import { container, osvScan, packagesByPath, setUpContainers } from "./helpers.mts";
 
 setUpContainers();
 

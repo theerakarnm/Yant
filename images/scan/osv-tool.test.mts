@@ -3,7 +3,7 @@
 import { beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { chmodSync, cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { temp } from "../../apps/cli/test/helpers.ts";
+import { packageLock, temp } from "../../apps/cli/test/helpers.ts";
 import { buildOsvFixture } from "../../fixtures/osv-db/build.mts";
 import {
   NO_REPO_CONFIG,
@@ -11,7 +11,6 @@ import {
   OSV_COMMAND,
   type OsvPackage,
   osvScan,
-  packageLock,
   packagesByPath,
   setUpContainers,
 } from "./helpers.mts";

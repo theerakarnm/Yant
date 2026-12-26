@@ -1,10 +1,20 @@
 import { afterAll, beforeAll, expect, setDefaultTimeout } from "bun:test";
 import { randomInt } from "node:crypto";
-import { chmodSync, cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { type AuditResultV1, auditResultV1Schema } from "@yant/contracts";
+import { type AuditResultV1, auditResultV1Schema, type StageRun } from "@yant/contracts";
 import { buildOsvFixture } from "../../../fixtures/osv-db/build.mts";
 
 export const RUNNER = fileURLToPath(new URL("../../runner/src/main.ts", import.meta.url));
@@ -56,6 +66,45 @@ export function sampleRepo(name: string, secret = ""): string {
   const config = join(dir, "src/config.ts");
   writeFileSync(config, readFileSync(config, "utf8").replace("__FAKE_GITHUB_TOKEN__", secret));
   return dir;
+}
+
+/** A package-lock.json. Before version 3 npm wrote "dependencies", and since version 2 it writes "packages". */
+export function packageLock(lockfileVersion: 1 | 2 | 3, packages: Record<string, Record<string, unknown>>): string {
+  const installed = Object.entries(packages).map(([name, entry]) => [`node_modules/${name}`, entry]);
+  return JSON.stringify({
+    lockfileVersion,
+    ...(lockfileVersion < 3 ? { dependencies: packages } : {}),
+    ...(lockfileVersion > 1 ? { packages: { "": { name: "app" }, ...Object.fromEntries(installed) } } : {}),
+  });
+}
+
+/** Replaces the dependencies of a repo: the package.json declares these versions and the lockfile holds them. */
+export function setDependencies(repo: string, versions: Record<string, string>): void {
+  const locked = Object.fromEntries(Object.entries(versions).map(([name, version]) => [name, { version }]));
+  writeFileSync(join(repo, "package.json"), JSON.stringify({ dependencies: versions }));
+  writeFileSync(join(repo, "package-lock.json"), packageLock(3, locked));
+}
+
+/** A folder for PATH with nothing in it except bun and what the test adds. */
+export function emptyPath(tools: Record<string, string> = {}): string {
+  const dir = mkdtempSync(join(temp, "bin-"));
+  symlinkSync(process.execPath, join(dir, "bun"));
+  for (const [name, script] of Object.entries(tools)) {
+    writeFileSync(join(dir, name), `#!/bin/sh\n${script}\n`);
+    chmodSync(join(dir, name), 0o755);
+  }
+  return dir;
+}
+
+/**
+ * A PATH with the real gitleaks, and with a script or nothing in place of osv-scanner. CI installs both tools in one
+ * folder, so that folder cannot be on it.
+ */
+export function pathWithoutOsv(script?: string): string {
+  if (gitleaksPath === null) throw new Error("gitleaks is not on PATH");
+  const dir = emptyPath(script === undefined ? {} : { "osv-scanner": script });
+  symlinkSync(gitleaksPath, join(dir, "gitleaks"));
+  return `${dir}:/usr/bin:/bin`; // /usr/bin has env, which the apps need to start.
 }
 
 export interface AppRun {
@@ -111,14 +160,17 @@ export function makeStore(sample: string, secret = "", manifest: Record<string, 
   return { store, manifestPath: join(store, "manifest.json"), jobId: job.jobId };
 }
 export const readResult = (path: string) => auditResultV1Schema.parse(JSON.parse(readFileSync(path, "utf8")));
+export const osvStage = ({ stages }: AuditResultV1): StageRun | undefined =>
+  stages.find(({ stage }) => stage === "B2.osv");
 
 /** The parts of a result that must not depend on where or when the engine ran. */
-export function comparable({ contentHash, stack, findings, score, stages }: AuditResultV1) {
+export function comparable({ contentHash, stack, evidence, findings, score, stages }: AuditResultV1) {
   return {
     contentHash,
     stack,
     score,
-    stages: stages.map(({ stage, status, toolVersion }) => ({ stage, status, toolVersion })),
+    stages: stages.map(({ durationMs: _durationMs, ...stage }) => stage),
+    evidence: evidence.map(({ id: _id, ...item }) => item),
     findings: findings.map(({ id: _id, jobId: _jobId, evidenceIds: _evidenceIds, ...finding }) => finding),
   };
 }
