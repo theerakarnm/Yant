@@ -1,8 +1,9 @@
 name: commits
 
-# No path or branch filter: every pull request has commits to check.
+# Only pull requests to main: the check reads the commits of a pull request, and only main is gated.
 on:
   pull_request:
+    branches: [main]
 
 permissions:
   contents: read

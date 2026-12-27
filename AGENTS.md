@@ -35,7 +35,8 @@ Tests that need gitleaks or osv-scanner print a skip message when it is not on `
 `commit-msg` checks the commit message.
 `pre-push` runs `bun run check`.
 Never bypass a hook with `--no-verify`.
-`wip:`, `fixup!` and `squash!` are fine locally but must be squashed before the pull request, because the `commit-messages` CI check rejects them.
+`wip:`, `fixup!` and `squash!` are fine locally but must be squashed before the pull request.
+The `commit-messages` CI check runs on pull requests to main and rejects them.
 
 ## Dependency direction
 

@@ -2,7 +2,7 @@ name: engine
 
 on:
   push:
-    branches: [main, develop]
+    branches: [main]
     paths: &engine-paths
       - ".dockerignore"
       - ".githooks/**"
@@ -19,6 +19,7 @@ on:
       - "scripts/*.mts"
       - "tsconfig*"
   pull_request:
+    branches: [main]
     paths: *engine-paths
   workflow_call:
     inputs:
