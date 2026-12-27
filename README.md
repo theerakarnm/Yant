@@ -33,6 +33,7 @@ apps/cli/src/main.ts scan ../my-app --out result.json
 A failed download leaves an installed database as it was.
 Run it again when you want newer data, because a scan never downloads anything.
 Without osv-scanner or its database a repo with npm dependencies gets an incomplete scan, and the result says so.
+The [known limits of the dependency scan](docs/design/engine.md#known-limits-of-the-dependency-scan) list what it can miss.
 
 Start the file directly, as shown.
 Its first line turns off Bun's config and `.env` loading, which matters when you run it inside a repo you do not trust.
