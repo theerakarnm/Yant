@@ -6,6 +6,7 @@ import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 
 const TIMEOUT_MS = 10 * 60_000;
+const STOP_SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
 
 export interface FetchOptions {
   url: string;
@@ -22,8 +23,12 @@ export async function fetchOsvDb({ url, dataRoot, minBytes }: FetchOptions) {
   const newZip = `${download}.zip`;
   const newMetadata = `${download}.json`;
   await mkdir(dir, { recursive: true });
+  // A signal would end the process without "finally" and leave the partial file behind, so it stops the download instead.
+  const interrupted = new AbortController();
+  const stop = (name: NodeJS.Signals) => interrupted.abort(new Error(`stopped by ${name}`));
+  for (const name of STOP_SIGNALS) process.once(name, stop);
   try {
-    const signal = AbortSignal.timeout(TIMEOUT_MS);
+    const signal = AbortSignal.any([AbortSignal.timeout(TIMEOUT_MS), interrupted.signal]);
     // The checksum and the length describe the stored file, so it must arrive without another encoding.
     const response = await fetch(url, { headers: { "accept-encoding": "identity" }, signal });
     if (response.status !== 200 || response.body === null) throw new Error(`the server answered ${response.status}`);
@@ -67,6 +72,7 @@ export async function fetchOsvDb({ url, dataRoot, minBytes }: FetchOptions) {
     await rename(newMetadata, join(dir, "data.json"));
     return metadata;
   } finally {
+    for (const name of STOP_SIGNALS) process.off(name, stop);
     await Promise.all([rm(newZip, { force: true }), rm(newMetadata, { force: true })]);
   }
 }
