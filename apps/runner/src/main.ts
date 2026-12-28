@@ -2,11 +2,11 @@
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { parseArgs } from "node:util";
-import { type JobManifestV1, jobManifestV1Schema } from "@yant/contracts";
-import { auditDirectory, InputError, resolveDataRoot } from "@yant/sandbox";
+import { type AuditFailureV1, type AuditResultV1, type JobManifestV1, jobManifestV1Schema } from "@yant/contracts";
+import { auditDirectory, buildAuditFailure, InputError, RejectedInputError, resolveDataRoot } from "@yant/sandbox";
 import { gitleaks } from "@yant/scanner-gitleaks";
 import { osv } from "@yant/scanner-osv";
-import { resolveKeys, writeResult } from "./store.ts";
+import { resolveKeys, writeOutput } from "./store.ts";
 
 const USAGE = "usage: yant-runner <manifest.json> --store <dir>";
 
@@ -19,15 +19,26 @@ async function main(): Promise<void> {
   const { input, output } = await resolveKeys(store, manifest.inputKey, manifest.outputKey);
   const { dataRoot, warning } = resolveDataRoot({ env: process.env, execArgv: process.execArgv, home: homedir() });
   if (warning !== undefined) console.error(`yant-runner: ${warning}`);
-  const result = await auditDirectory(input, {
-    jobId: manifest.jobId,
-    tier: manifest.tier,
-    maxMinutes: manifest.budget.maxMinutes,
-    adapters: [gitleaks, osv],
-    dataRoot,
-    log: (message) => console.error(`yant-runner: ${message}`),
-  });
-  await writeResult(output, `${JSON.stringify(result, null, 2)}\n`);
+  const log = (message: string) => console.error(`yant-runner: ${message}`);
+  let payload: AuditResultV1 | AuditFailureV1;
+  try {
+    payload = await auditDirectory(input, {
+      jobId: manifest.jobId,
+      tier: manifest.tier,
+      maxMinutes: manifest.budget.maxMinutes,
+      adapters: [gitleaks, osv],
+      dataRoot,
+      log,
+    });
+  } catch (error) {
+    if (!(error instanceof RejectedInputError)) throw error;
+    payload = buildAuditFailure(error, manifest.jobId);
+  }
+  await writeOutput(output, `${JSON.stringify(payload, null, 2)}\n`);
+  if (payload.kind === "audit-failure") {
+    log(`input rejected (${payload.code}): ${payload.message}`);
+    process.exitCode = 3;
+  }
 }
 
 function readArguments(): { manifestPath: string; store: string } {

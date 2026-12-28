@@ -23,14 +23,14 @@ export async function resolveKeys(store: string, inputKey: string, outputKey: st
   if (!isInside(root, folder.real) && folder.real !== root) throw new InputError("outputKey points outside the store");
   const output = join(folder.real, relative(folder.path, wanted));
   if (output === root || output === input || isInside(input, output)) {
-    throw new InputError("outputKey must be a file outside the input directory");
+    throw new InputError("outputKey must be a file outside the input");
   }
   if ((await lstat(output).catch(() => undefined))?.isDirectory()) throw new InputError("outputKey is a directory");
   return { input, output };
 }
 
-/** A reader never sees half a result: the file appears under its final name when it is complete. */
-export async function writeResult(output: string, text: string): Promise<void> {
+/** A reader never sees half a document: the file appears under its final name when it is complete. */
+export async function writeOutput(output: string, text: string): Promise<void> {
   await mkdir(dirname(output), { recursive: true });
   const partial = `${output}.${process.pid}.partial`;
   try {
