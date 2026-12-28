@@ -2,6 +2,15 @@
   "name": "@yant/report",
   "version": "0.0.0",
   "private": true,
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/theerakarnm/Yant.git",
+    "directory": "packages/report"
+  },
+  "publishConfig": {
+    "registry": "https://npm.pkg.github.com"
+  },
   "type": "module",
   "exports": {
     ".": "./src/index.ts"
