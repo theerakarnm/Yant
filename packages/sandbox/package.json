@@ -9,6 +9,10 @@
   "dependencies": {
     "@yant/contracts": "workspace:*",
     "@yant/core": "workspace:*",
+    "yauzl": "3.4.0",
     "zod": "^4.3.6"
+  },
+  "devDependencies": {
+    "@types/yauzl": "3.4.0"
   }
 }
