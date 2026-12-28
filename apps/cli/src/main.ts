@@ -13,6 +13,7 @@ const USAGE = "usage: yant scan <dir|zip> [--out <file>]";
 
 async function main(): Promise<void> {
   const { input, out } = readArguments();
+  if (out !== undefined && (await isSameFile(input, out))) throw new InputError("--out must not be the input itself");
   const { dataRoot, warning } = resolveDataRoot({ env: process.env, execArgv: process.execArgv, home: homedir() });
   if (warning !== undefined) console.error(`yant: ${warning}`);
   const result = await auditDirectory(input, {
@@ -37,6 +38,12 @@ function readArguments(): { input: string; out: string | undefined } {
     // Unknown option or missing value: the usage line says what is allowed.
   }
   throw new InputError(USAGE);
+}
+
+/** Compares the files and not the paths, because writing goes through a link. A path without a file is no match. */
+async function isSameFile(a: string, b: string): Promise<boolean> {
+  const [first, second] = await Promise.all([a, b].map((path) => stat(path).catch(() => undefined)));
+  return first !== undefined && first.dev === second?.dev && first.ino === second.ino;
 }
 
 try {

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
+import { linkSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { auditResultV1Schema } from "@yant/contracts";
 import {
   comparable,
   fakeGithubToken,
@@ -78,5 +79,53 @@ describe("a rejected input", () => {
     }
     expect(snapshot(folder)).toEqual({ [older]: Buffer.from("older").toString("base64") });
     expect(leftovers()).toEqual([]);
+  });
+});
+
+describe("--out with a zip", () => {
+  /** A folder with a zip, a symlink to it and a hardlink of it. */
+  function zipWithLinks(): string {
+    const folder = mkdtempSync(join(temp, "same-"));
+    const zip = join(folder, "input.zip");
+    writeFileSync(zip, writeZip(folderEntries(sampleRepo("clean"))));
+    symlinkSync("input.zip", join(folder, "symlink.zip"));
+    linkSync(zip, join(folder, "hardlink.zip"));
+    return folder;
+  }
+
+  test.each([
+    ["the same path", "input.zip", "input.zip"],
+    ["another spelling of the path", "input.zip", "../input.zip"],
+    ["a symlink to it", "input.zip", "symlink.zip"],
+    ["the target of a symlink", "symlink.zip", "input.zip"],
+    ["a hardlink of it", "input.zip", "hardlink.zip"],
+  ])("that is the input, as %s, is exit code 2 and changes nothing", async (_name, input, out) => {
+    const folder = zipWithLinks();
+    mkdirSync(join(folder, "sub"));
+    const before = snapshot(folder);
+    const args = [
+      "scan",
+      join(folder, input),
+      "--out",
+      out.startsWith("..") ? `${folder}/sub/${out}` : join(folder, out),
+    ];
+    const { exitCode, stdout, stderr } = await runCli(args);
+    expect({ exitCode, stdout, stderr }).toEqual({
+      exitCode: 2,
+      stdout: "",
+      stderr: "yant: --out must not be the input itself\n",
+    });
+    expect(snapshot(folder)).toEqual(before);
+  });
+
+  test("that is another file beside it holds the result", async () => {
+    const folder = zipWithLinks();
+    const before = readFileSync(join(folder, "input.zip"));
+    const out = join(folder, "result.json");
+    writeFileSync(out, "older");
+    const { exitCode, stdout, stderr } = await runCli(["scan", join(folder, "input.zip"), "--out", out]);
+    expect({ exitCode, stdout }, stderr).toEqual({ exitCode: 0, stdout: "" });
+    expect(auditResultV1Schema.safeParse(JSON.parse(readFileSync(out, "utf8"))).success).toBe(true);
+    expect(readFileSync(join(folder, "input.zip")).equals(before)).toBe(true);
   });
 });
