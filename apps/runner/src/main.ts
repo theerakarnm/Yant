@@ -3,12 +3,28 @@ import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { parseArgs } from "node:util";
 import { type AuditFailureV1, type AuditResultV1, type JobManifestV1, jobManifestV1Schema } from "@yant/contracts";
-import { auditDirectory, buildAuditFailure, InputError, RejectedInputError, resolveDataRoot } from "@yant/sandbox";
+import {
+  auditDirectory,
+  buildAuditFailure,
+  INTAKE_LIMITS,
+  InputError,
+  RejectedInputError,
+  resolveDataRoot,
+} from "@yant/sandbox";
 import { gitleaks } from "@yant/scanner-gitleaks";
 import { osv } from "@yant/scanner-osv";
 import { resolveKeys, writeOutput } from "./store.ts";
 
 const USAGE = "usage: yant-runner <manifest.json> --store <dir>";
+
+/** The contract cannot know the defaults of the engine, which are also the highest limits a host may ask for. */
+const manifestSchema = jobManifestV1Schema.superRefine(({ limits }, context) => {
+  const wanted: Record<string, number | undefined> = limits ?? {};
+  for (const [name, maximum] of Object.entries(INTAKE_LIMITS)) {
+    if ((wanted[name] ?? 0) <= maximum) continue;
+    context.addIssue({ code: "too_big", origin: "number", maximum, path: ["limits", name] });
+  }
+});
 
 async function main(): Promise<void> {
   const { manifestPath, store } = readArguments();
@@ -23,6 +39,7 @@ async function main(): Promise<void> {
   let payload: AuditResultV1 | AuditFailureV1;
   try {
     payload = await auditDirectory(input, {
+      ...manifest.limits,
       jobId: manifest.jobId,
       tier: manifest.tier,
       maxMinutes: manifest.budget.maxMinutes,
@@ -62,7 +79,7 @@ async function readManifest(path: string): Promise<JobManifestV1> {
   } catch {
     throw new InputError("the manifest is not valid JSON");
   }
-  const manifest = jobManifestV1Schema.safeParse(json);
+  const manifest = manifestSchema.safeParse(json);
   if (manifest.success) return manifest.data;
   // Only names of fields and rules. A value could be a credential somebody put there by mistake.
   const problems = manifest.error.issues.map((issue) => `${issue.path.join(".") || "manifest"}: ${issue.code}`);
