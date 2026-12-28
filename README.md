@@ -7,7 +7,9 @@ Every finding is backed by evidence from a standard scanner.
 
 > Status: pre-alpha.
 > Two scanners work end to end today: gitleaks for leaked secrets, and osv-scanner for npm packages with known vulnerabilities.
-> Nothing is published to npm or a container registry yet, and every API may change.
+> Each release is a `v*` tag, starting with v0.1.0.
+> It publishes two packages to GitHub Packages, [`yant-contracts`](packages/contracts) and [`yant-report`](packages/report), and no container image.
+> Every API may change, except the v1 contracts from v0.1.0 on.
 
 This repository holds the engine, the CLI, the container runner and the landing site.
 The engine outputs JSON only.
@@ -88,7 +90,7 @@ When the input is rejected, the exit code is 3 and the output file holds an `Aud
 
 ## Planned
 
-Not built yet: more scanners (code rules, config), GitHub input, a Full tier that builds and tests the app, AI passes that explain findings, and published packages.
+Not built yet: more scanners (code rules, config), GitHub input, a Full tier that builds and tests the app, and AI passes that explain findings.
 See [`docs/design/engine.md`](docs/design/engine.md) for the design and the full list, and [`docs/architecture.md`](docs/architecture.md) for what exists today.
 
 ## Contributing
@@ -110,5 +112,5 @@ Run it with `bun run dev`; it has its own `build`, `lint`, `typecheck` and `test
 
 ## License
 
-The license for the first release is not decided yet.
-Until then, [`LICENSE`](LICENSE) is what applies.
+[Apache-2.0](LICENSE).
+Copies already taken under the MIT license stay under MIT.
