@@ -1,22 +1,28 @@
-import { describe, expect, test } from "bun:test";
-import { existsSync, linkSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { beforeAll, describe, expect, test } from "bun:test";
+import { existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { jobOutputV1Schema } from "@yant/contracts";
 import { INTAKE_LIMITS } from "@yant/sandbox";
 import {
+  CLI,
   comparable,
+  engineEnv,
   fakeGithubToken,
   leftovers,
   makeStore,
+  RUNNER,
   readFailure,
   readResult,
+  run,
+  runCli,
   runRunner,
   scan,
   setUpScans,
   skipGitleaks,
   snapshot,
+  temp,
 } from "../../cli/test/helpers.ts";
-import { folderEntries, writeZip } from "../../cli/test/zip-writer.ts";
+import { folderEntries, writeZip, type ZipEntry } from "../../cli/test/zip-writer.ts";
 
 setUpScans();
 
@@ -197,6 +203,93 @@ test.each<[string, string, (input: string) => void]>([
   expect(exitCode, stderr).toBe(isSameFile ? 2 : 0);
   if (isSameFile) expect(stderr).toBe("yant-runner: outputKey must be a file outside the input\n");
   expect(sha256(input)).toBe(before);
+});
+
+describe("AC-20: names of a rejected archive", () => {
+  const marker = "MarkerInEveryName";
+  const name = `${marker}/${marker}.ts`;
+  test.each<[string, ZipEntry[]]>([
+    ["zip_unsafe_path", [{ name }, { name: `../${marker}.ts` }]],
+    ["zip_duplicate_name", [{ name }, { name }]],
+    ["zip_inconsistent", [{ name, local: { name: name.replace(".ts", ".js") } }]],
+    ["zip_corrupt", [{ name, local: badChecksum, central: badChecksum }]],
+    ["zip_encrypted", [{ name, flags: 1 }]],
+    ["zip_unsupported_method", [{ name, method: 12 }]],
+    ["zip_path_too_long", [{ name: `${name}/${marker.repeat(16)}` }]],
+    ["input_no_files", [{ name: `${marker}.png`, content: "\0" }]],
+  ])("are not in the output of %s", async (code, entries) => {
+    const { args, input, output } = makeZipStore({ zip: writeZip(entries, { comment: marker }) });
+    const [runner, cli] = await Promise.all([runRunner(args), runCli(["scan", input])]);
+    const payload = readFileSync(output, "utf8");
+    const { message } = readFailure(output);
+    const rejected = (app: string) => `${app}: input rejected (${code}): ${message}\n`;
+    expect(runner).toEqual({ exitCode: 3, stdout: "", stderr: rejected("yant-runner") });
+    expect(cli).toEqual({ exitCode: 3, stdout: "", stderr: rejected("yant") });
+    expect(payload + runner.stderr + cli.stderr).not.toContain(marker);
+  });
+});
+
+describe("AC-8: the temp folder is removed and the zip is unchanged", () => {
+  /** Takes seconds to unpack, so the limit and the signal come long before the last file. */
+  let largeZip: Buffer;
+  beforeAll(() => {
+    largeZip = writeZip(Array.from({ length: 50_000 }, (_, file) => ({ name: `${file}.ts`, content: "x", method: 0 })));
+  });
+  const privateTemp = () => mkdtempSync(join(temp, "engine-"));
+
+  test.each<[string, number, () => ZipStoreOptions, Record<string, unknown>]>([
+    ["success", 0, () => ({}), { kind: "audit-result" }],
+    [
+      "a rejection",
+      3,
+      () => ({ zip: writeZip([{ name: "a.ts" }, { name: "b.ts", flags: 1 }]) }),
+      { code: "zip_encrypted" },
+    ],
+    [
+      "a rejection after the first files are written",
+      3,
+      () => ({ zip: writeZip([{ name: "a.ts" }, { name: "b.ts", local: badChecksum, central: badChecksum }]) }),
+      { code: "zip_corrupt" },
+    ],
+    [
+      "a timeout",
+      3,
+      () => ({ zip: largeZip, manifest: { budget: { maxMinutes: 1e-9 } } }),
+      { code: "input_timeout", limit: { name: "maxExtractSeconds", max: 0.001 } },
+    ],
+  ])("after %s", async (_name, code, options, expected) => {
+    const { args, input, output } = makeZipStore(options());
+    const before = sha256(input);
+    const TMPDIR = privateTemp();
+    const { exitCode, stderr } = await run([RUNNER, ...args], { env: { TMPDIR } });
+    expect(exitCode, stderr).toBe(code);
+    expect(readJson(output)).toMatchObject(expected);
+    expect(readdirSync(TMPDIR)).toEqual([]);
+    expect(sha256(input)).toBe(before);
+  });
+
+  test.each(["yant-runner", "yant"])("after SIGTERM while %s unpacks", async (app) => {
+    const { store, args, input } = makeZipStore({ zip: largeZip });
+    const before = snapshot(store);
+    const TMPDIR = privateTemp();
+    const child = Bun.spawn(app === "yant" ? [CLI, "scan", input, "--out", join(store, "out")] : [RUNNER, ...args], {
+      env: { ...process.env, ...engineEnv, TMPDIR },
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    const isUnpacking = () => readdirSync(TMPDIR).some((name) => existsSync(join(TMPDIR, name, "scan/source/0.ts")));
+    while (child.exitCode === null && !isUnpacking()) await Bun.sleep(1);
+    child.kill("SIGTERM");
+    const [exitCode, stdout, stderr] = await Promise.all([
+      child.exited,
+      new Response(child.stdout).text(),
+      new Response(child.stderr).text(),
+    ]);
+    // Both apps log the number of files after the last one, so an empty log proves that the signal came before that.
+    expect({ exitCode, stdout, stderr }).toEqual({ exitCode: 143, stdout: "", stderr: "" });
+    expect(readdirSync(TMPDIR)).toEqual([]);
+    expect(snapshot(store)).toEqual(before);
+  });
 });
 
 test("no scan above left a copy behind", () => {
