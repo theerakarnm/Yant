@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
 import {
   chmodSync,
   existsSync,
@@ -12,7 +13,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
-import { crc32, deflateRawSync } from "node:zlib";
+import { constants, crc32, deflateRawSync } from "node:zlib";
 import { snapshot } from "../../../apps/cli/test/snapshot.ts";
 import { extraField, u32, writeZip, type ZipEntry, type ZipOptions } from "../../../apps/cli/test/zip-writer.ts";
 import { type ExceededLimit, InputError, RejectedInputError } from "./input-error.ts";
@@ -361,7 +362,52 @@ describe("a zip bomb", () => {
 describe("content that does not fit its headers", () => {
   const long = "ok".repeat(500);
   const both = (header: ZipEntry["local"]) => ({ local: header, central: header });
+
+  // A file is unpacked in one step only when it is at most this large, packed and unpacked. Any other is a stream.
+  const STEP = 64 * 1024;
+  const hashes = Array.from({ length: STEP / 32 + 1 }, (_, index) => createHash("sha256").update(`${index}`).digest());
+  const noise = Buffer.concat(hashes); // Does not get smaller, so the packed size follows the length.
+  const sized: [string, Buffer][] = [
+    ["just under 64 KB", noise.subarray(0, STEP - 100)],
+    ["just over 64 KB", noise.subarray(0, STEP + 2)],
+    ["just over 64 KB only when unpacked", Buffer.alloc(STEP + 2, "ok")],
+    ["just over 64 KB only when packed", noise.subarray(0, STEP - 1)],
+  ];
+  const atEachSize = (name: string, change: (content: Buffer) => Partial<ZipEntry>) =>
+    sized.map(([size, content]): [string, ZipEntry] => [`${size}: ${name}`, { ...ok, content, ...change(content) }]);
+  // Every byte of the content is there, and only the deflate block behind it is wrong.
+  const damagedEnd = (content: Buffer) =>
+    Buffer.concat([deflateRawSync(content, { finishFlush: constants.Z_SYNC_FLUSH }), Buffer.from([0xff])]);
+  const damaged = [
+    ...atEachSize("a wrong CRC", () => both({ crc: 1 })),
+    ...atEachSize("deflate that stops too early", (content) => ({ data: deflateRawSync(content).subarray(0, -3) })),
+    ...atEachSize("deflate with a damaged end", (content) => ({ data: damagedEnd(content) })),
+  ];
+  const inconsistent = [
+    ...atEachSize("one byte too many", ({ length }) => both({ size: length - 1 })),
+    ...atEachSize("one byte too few", ({ length }) => both({ size: length + 1 })),
+  ];
+  const valid = atEachSize("a file", () => ({}));
+
+  test("the sizes around 64 KB are on the side that their name says", () => {
+    const nameOf = (isOver: boolean, isPackedOver: boolean) => {
+      if (isOver) return isPackedOver ? "just over 64 KB:" : "just over 64 KB only when unpacked:";
+      return isPackedOver ? "just over 64 KB only when packed:" : "just under 64 KB:";
+    };
+    const rows = [...damaged, ...inconsistent, ...valid];
+    for (const [name, { content = "", data = deflateRawSync(content), central }] of rows) {
+      expect(name).toStartWith(nameOf((central?.size ?? content.length) > STEP, data.length > STEP));
+    }
+  });
+
+  test.each(valid)("%s is unpacked whole", async (_name, entry) => {
+    const { files, disk } = await accept(zipOf([entry]));
+    expect(files).toEqual(["ok.ts"]);
+    expect(disk["ok.ts"]?.content).toBe(Buffer.from(entry.content ?? "").toString("base64"));
+  });
+
   test.each<[string, ZipEntry]>([
+    ...damaged,
     ["a wrong CRC", { ...ok, ...both({ crc: 1 }) }],
     ["a wrong CRC behind a data descriptor", { ...ok, descriptor: true, central: { crc: 1 } }],
     ["data that is not deflate", { ...ok, data: Buffer.from([0xff, 0xff, 0xff]) }],
@@ -371,6 +417,7 @@ describe("content that does not fit its headers", () => {
   });
 
   test.each<[string, ZipEntry]>([
+    ...inconsistent,
     ["one byte too many", { ...ok, ...both({ size: 1 }) }],
     ["one byte too few", { ...ok, ...both({ size: 3 }) }],
     ["a stored file with one byte too many", { ...ok, method: 0, ...both({ size: 1 }) }],
