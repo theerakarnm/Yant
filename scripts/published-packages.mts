@@ -15,3 +15,8 @@ export const publishedPackages: readonly [contracts: PublishedPackage, report: P
   { dir: "packages/contracts", source: "@yant/contracts", name: `${SCOPE}/yant-contracts` },
   { dir: "packages/report", source: "@yant/report", name: `${SCOPE}/yant-report` },
 ];
+
+/** The file name that npm gives the tarball. */
+export function tarballName(name: string, version: string): string {
+  return `${name.replace("@", "").replace("/", "-")}-${version}.tgz`;
+}
