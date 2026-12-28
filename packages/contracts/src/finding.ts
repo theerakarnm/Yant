@@ -60,6 +60,12 @@ const findingFields = {
   triagedBy: z.enum(["tool", "ai", "human"]),
   titleTh: z.string().min(1),
   impactTh: z.string().min(1),
+  /**
+   * The same problem for a reader who must not learn where it is. These texts name no package, version, path or tool
+   * and nothing else from the scanned code.
+   */
+  genericTitleTh: z.string().min(1),
+  genericImpactTh: z.string().min(1),
   fix: z
     .object({
       summaryTh: z.string().min(1),

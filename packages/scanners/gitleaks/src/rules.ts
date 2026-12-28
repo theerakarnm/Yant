@@ -43,7 +43,7 @@ const JWT_TEXT: Text = {
     "ถ้าเป็นคีย์ anon ของ Supabase เปิดเผยได้เมื่อเปิด Row Level Security แล้ว แต่ถ้าเป็นคีย์ service_role ผู้อื่นจะอ่านและแก้ข้อมูลได้ทั้งหมด ต้องเปลี่ยนคีย์ทันที",
 };
 
-const TEXTS: Record<string, Text> = {
+export const TEXTS: Record<string, Text> = {
   "aws-access-token": {
     titleTh: "พบคีย์ AWS ในโค้ด",
     impactTh: "ผู้อื่นอาจใช้คีย์นี้เข้าถึงข้อมูลหรือเปิดเครื่องบน AWS โดยคุณเป็นผู้จ่ายเงิน ควรยกเลิกคีย์ทันที",
@@ -74,11 +74,15 @@ const TEXTS: Record<string, Text> = {
 };
 
 export function describeRule(ruleId: string): RuleMeta {
+  const text = TEXTS[ruleId] ?? FALLBACK;
   return {
     category: "security",
     severity: CRITICAL_RULES.has(ruleId) ? "critical" : "high",
     confidence: UNCERTAIN_RULES.has(ruleId) ? "medium" : "high",
     cwe: "CWE-798",
-    ...(TEXTS[ruleId] ?? FALLBACK),
+    ...text,
+    // The texts are fixed per rule and hold nothing from the scanned code, so they are generic already.
+    genericTitleTh: text.titleTh,
+    genericImpactTh: text.impactTh,
   };
 }

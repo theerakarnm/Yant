@@ -60,6 +60,7 @@ describe.skipIf(skipGitleaks)("with gitleaks", () => {
     expect(result.stages[1]).not.toHaveProperty("coverageNote");
     expect(result.score).toEqual({
       categories: { security: 100, performance: null, quality: null, readiness: null },
+      overall: 100,
       light: "green",
       complete: true,
     });

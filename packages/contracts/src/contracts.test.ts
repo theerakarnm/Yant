@@ -35,14 +35,19 @@ const finding = {
   triagedBy: "tool",
   titleTh: "หัวข้อ",
   impactTh: "ผลกระทบ",
+  genericTitleTh: "หัวข้อทั่วไป",
+  genericImpactTh: "ผลกระทบทั่วไป",
   evidenceIds: ["e1"],
 };
 const okStage = { stage: "B2.gitleaks", toolVersion: "1", status: "ok", durationMs: 1, costUsd: 0 };
 const result = {
   schemaVersion: 1,
+  kind: "audit-result",
   jobId,
   tier: "basic",
   engineVersion: "0.0.0",
+  fingerprintVersion: 1,
+  scoringVersion: 1,
   contentHash: "0".repeat(64),
   stack: { languages: [], frameworks: [], databases: [], authProviders: [], deployTargets: [], hasDocker: false },
   stages: [okStage],
@@ -50,6 +55,7 @@ const result = {
   findings: [finding],
   score: {
     categories: { security: 80, performance: null, quality: null, readiness: null },
+    overall: 80,
     light: "amber",
     complete: true,
   },
@@ -266,6 +272,46 @@ describe.each([
     const { error } = schema.safeParse({ ...payload, projectLabel });
     expect(error?.issues.map((issue) => issue.path)).toEqual([["projectLabel"]]);
     expect(fromJson.safeParse({ ...payload, projectLabel }).success).toBe(false);
+  });
+});
+
+describe("the fields every result has", () => {
+  const change = (at: string[], value: unknown) => {
+    const copy = structuredClone(result);
+    const parent = at.slice(0, -1).reduce<object>((object, key) => Reflect.get(object, key), copy);
+    Reflect.set(parent, at.at(-1) as string, value);
+    return copy;
+  };
+  const both = (payload: unknown) => ({
+    issues: auditResultV1Schema.safeParse(payload).error?.issues.map((issue) => issue.path.map(String)),
+    json: resultFromJson.safeParse(JSON.parse(JSON.stringify(payload))).success,
+  });
+  const versions = [["fingerprintVersion"], ["scoringVersion"]];
+
+  test.each([
+    ...versions.map((at) => [at, 2] as const),
+    ...[null, 0, 100, 99.9].map((value) => [["score", "overall"], value] as const),
+  ])("accepts %j as %j", (at, value) => {
+    const payload = change([...at], value);
+    expect(auditResultV1Schema.parse(payload)).toStrictEqual(payload as AuditResultV1);
+    expect(both(payload)).toEqual({ issues: undefined, json: true });
+  });
+
+  test.each([
+    ...[undefined, null, "audit-failure", "report-model", "Audit-Result"].map((value) => [["kind"], value] as const),
+    ...versions.flatMap((at) => [undefined, null, 0, -1, 1.5, "1"].map((value) => [at, value] as const)),
+    ...[undefined, -1, 100.1, "80"].map((value) => [["score", "overall"], value] as const),
+  ])("rejects %j as %j", (at, value) => {
+    expect(both(change([...at], value))).toEqual({ issues: [[...at]], json: false });
+  });
+
+  test.each(
+    ["genericTitleTh", "genericImpactTh"].flatMap((name) => [undefined, null, "", 1].map((value) => [name, value])),
+  )("rejects %s as %j", (name, value) => {
+    // The union reports the finding, so the field is read from one of its variants.
+    const { error } = findingSchema.options[0].safeParse({ ...finding, [String(name)]: value });
+    expect(error?.issues.map((issue) => issue.path)).toEqual([[String(name)]]);
+    expect(both(withFinding({ [String(name)]: value }))).toMatchObject({ issues: expect.any(Array), json: false });
   });
 });
 

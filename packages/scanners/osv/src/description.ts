@@ -22,9 +22,12 @@ const propertiesSchema = z.object({
 });
 export type ResultProperties = z.infer<typeof propertiesSchema>;
 
+const MALWARE_IMPACT = "แพ็กเกจนี้อาจรันโค้ดอันตรายตอนติดตั้งหรือใช้งาน ควรถอนออกทันที";
+
 export function describePackage(properties: Record<string, unknown>): RuleMeta {
   const { severity, confidence, package: found, ...facts } = propertiesSchema.parse(properties);
-  const problem = facts.isMalware ? "ถูกระบุว่าเป็นมัลแวร์" : `มีช่องโหว่ที่รู้จัก ${facts.advisoryCount} รายการ`;
+  const known = `มีช่องโหว่ที่รู้จัก ${facts.advisoryCount} รายการ`;
+  const problem = facts.isMalware ? "ถูกระบุว่าเป็นมัลแวร์" : known;
   const use = found.developmentOnly ? " (ใช้เฉพาะตอนพัฒนา)" : "";
   return {
     category: "security",
@@ -32,8 +35,10 @@ export function describePackage(properties: Record<string, unknown>): RuleMeta {
     confidence,
     titleTh: `แพ็กเกจ ${found.name}@${found.version} ${problem}${use}`,
     impactTh: facts.isMalware
-      ? "แพ็กเกจนี้อาจรันโค้ดอันตรายตอนติดตั้งหรือใช้งาน ควรถอนออกทันที"
+      ? MALWARE_IMPACT
       : `ผู้โจมตีอาจใช้ช่องโหว่ที่เปิดเผยแล้วในแพ็กเกจนี้โจมตีระบบได้ ${describeFix(found.fixedVersion)}`,
+    genericTitleTh: facts.isMalware ? "พบแพ็กเกจที่ถูกระบุว่าเป็นมัลแวร์" : `แพ็กเกจหนึ่งตัว${known}`,
+    genericImpactTh: facts.isMalware ? MALWARE_IMPACT : "ผู้โจมตีอาจใช้ช่องโหว่ที่เปิดเผยแล้วโจมตีระบบได้",
     package: found,
   };
 }
