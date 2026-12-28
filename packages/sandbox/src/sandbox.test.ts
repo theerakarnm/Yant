@@ -7,8 +7,9 @@ import type { ScannerAdapter } from "@yant/core";
 import { auditDirectory } from "./audit-directory.ts";
 import { runCommand } from "./command.ts";
 import { resolveDataRoot } from "./data-root.ts";
+import { InputError } from "./input-error.ts";
 import { readScannerData } from "./scanner-data.ts";
-import { InputError, prepareWorkspace } from "./workspace.ts";
+import { prepareWorkspace } from "./workspace.ts";
 
 const hostTemp = process.env.TMPDIR;
 let temp: string;
