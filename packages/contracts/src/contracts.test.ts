@@ -1,14 +1,18 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { z } from "zod";
 import {
+  AUDIT_FAILURE_CODES,
   type AuditResultV1,
+  auditFailureV1Schema,
   auditResultV1Schema,
   findingSchema,
   type JobManifestV1,
   jobManifestV1Schema,
+  jobOutputV1Schema,
   locationSchema,
   renderJsonSchemas,
+  reportModelV1Schema,
 } from "./index.ts";
 
 const jobId = "3f0c9c1e-6d1f-4c53-9a39-0f6d6f1f2a10";
@@ -125,6 +129,9 @@ const exported = renderJsonSchemas();
 const fromFile = (name: string) => z.fromJSONSchema(JSON.parse(exported[name] ?? "{}"));
 const resultFromJson = fromFile("audit-result.v1.json");
 const manifestFromJson = fromFile("job-manifest.v1.json");
+const failureFromJson = fromFile("audit-failure.v1.json");
+const outputFromJson = fromFile("job-output.v1.json");
+const reportFromJson = fromFile("report-model.v1.json");
 
 describe("AuditResultV1", () => {
   test.each([
@@ -407,7 +414,340 @@ describe("JobManifestV1", () => {
   });
 });
 
+const failure = {
+  schemaVersion: 1,
+  kind: "audit-failure",
+  jobId,
+  engineVersion: "0.0.0",
+  code: "zip_too_large",
+  message: "The zip file is too large.",
+  messageTh: "ไฟล์ zip ใหญ่เกินไป",
+  failedAt: "2026-01-01T00:00:01.000Z",
+};
+const fullFailure = { ...failure, limit: { name: "maxArchiveBytes", max: 100 } };
+
+describe("AuditFailureV1", () => {
+  test.each([
+    ["the sample", failure],
+    ["a limit", fullFailure],
+    ["a limit that is not whole", { ...failure, limit: { name: "maxMinutes", max: 0.5 } }],
+    ["a code of a newer engine", { ...failure, code: "a_code_2" }],
+  ])("accepts %s", (_name, payload) => {
+    expect(auditFailureV1Schema.parse(payload) as unknown).toStrictEqual(payload);
+    expect(failureFromJson.safeParse(payload).success).toBe(true);
+  });
+
+  test.each(withUnknownKeys(fullFailure))("ignores an unknown key in %s", (_at, payload) => {
+    expect(auditFailureV1Schema.parse(payload) as unknown).toStrictEqual(fullFailure);
+    expect(failureFromJson.safeParse(payload).success).toBe(true);
+  });
+
+  test.each([
+    ...Object.keys(failure).map((key) => [[key], undefined] as const),
+    [["schemaVersion"], 2],
+    [["kind"], "audit-result"],
+    [["jobId"], "job-1"],
+    ...["", "Zip", "1a", "zip-empty", "zip empty", "zip_empty\n", null].map((code) => [["code"], code] as const),
+    [["message"], ""],
+    [["messageTh"], ""],
+    ...["2026-01-01", "2026-01-01T07:00:00+07:00", 1767225600].map((at) => [["failedAt"], at] as const),
+    [["limit"], null],
+    [["limit", "name"], ""],
+    ...[0, -1, "1", null, undefined].map((max) => [["limit", "max"], max] as const),
+  ] as [string[], unknown][])("rejects %j as %j", (at, value) => {
+    const [key = "", inner] = at;
+    const payload = { ...failure, [key]: inner ? { ...fullFailure.limit, [inner]: value } : value };
+    expect(auditFailureV1Schema.safeParse(payload).error?.issues.map((issue) => issue.path)).toEqual([at]);
+    expect(failureFromJson.safeParse(JSON.parse(JSON.stringify(payload))).success).toBe(false);
+  });
+
+  test("every known code is listed once and is valid", () => {
+    expect([...AUDIT_FAILURE_CODES] as string[]).toEqual([
+      "input_not_zip",
+      "zip_empty",
+      "zip_too_large",
+      "zip_truncated",
+      "zip_corrupt",
+      "zip_encrypted",
+      "zip_unsupported_method",
+      "zip_unsafe_path",
+      "zip_path_too_long",
+      "zip_too_many_entries",
+      "zip_inconsistent",
+      "zip_duplicate_name",
+      "zip_case_collision",
+      "input_too_many_files",
+      "input_too_large",
+      "input_no_files",
+      "input_timeout",
+    ]);
+    for (const code of AUDIT_FAILURE_CODES) {
+      expect(auditFailureV1Schema.safeParse({ ...failure, code }).success, code).toBe(true);
+    }
+  });
+});
+
+describe("JobOutputV1", () => {
+  test.each([
+    ["a result", fullResult],
+    ["a failure", fullFailure],
+  ])("reads %s", (_name, payload) => {
+    expect(jobOutputV1Schema.parse(payload) as unknown).toStrictEqual(payload);
+    expect(outputFromJson.safeParse(payload).success).toBe(true);
+  });
+
+  test("kind decides, and the fields of the other payload are dropped", () => {
+    const { kind, ...rest } = fullFailure;
+    expect(jobOutputV1Schema.parse({ ...rest, ...fullResult }) as unknown).toStrictEqual(fullResult);
+    expect(jobOutputV1Schema.parse({ ...fullResult, ...rest, kind }) as unknown).toStrictEqual(fullFailure);
+  });
+
+  test.each([
+    ["a result without findings", { ...fullFailure, ...result, findings: undefined }],
+    ["a result with a broken finding", { ...fullFailure, ...withFinding({ severity: "urgent" }) }],
+    ["a failure without a code", { ...result, ...fullFailure, code: undefined }],
+    ["a failure called a result", { ...failure, kind: "audit-result" }],
+    ["a result called a failure", { ...result, kind: "audit-failure" }],
+    ["no kind", { ...fullFailure, ...result, kind: undefined }],
+    ["a report", { ...result, kind: "report-model" }],
+    ["an empty object", {}],
+    ["null", null],
+    ["a list", [result]],
+  ])("rejects %s", (_name, payload) => {
+    expect(jobOutputV1Schema.safeParse(payload).success).toBe(false);
+    expect(outputFromJson.safeParse(JSON.parse(JSON.stringify(payload))).success).toBe(false);
+  });
+});
+
+const bySeverity = { critical: 0, high: 1, medium: 0, low: 0, info: 2 };
+const gaps = { failed: 1, timeout: 0, skipped: 2, partial: 0 };
+const unchecked = (category: string) => ({ category, assessed: false, openFindings: null });
+const topFinding = { titleTh: "หัวข้อ", impactTh: "ผลกระทบ" };
+const simpleReport = {
+  schemaVersion: 1,
+  kind: "report-model",
+  tier: "simple",
+  cover: { projectLabel: "ร้านค้า", auditedAt: "2026-01-01T00:00:01.000Z", light: "amber" },
+  summary: {
+    score: 80,
+    bySeverity,
+    categories: [
+      { category: "security", assessed: true, openFindings: 3 },
+      unchecked("performance"),
+      unchecked("quality"),
+      unchecked("readiness"),
+    ],
+  },
+  topFindings: [topFinding],
+  scope: { method: "automated-static-scan", complete: false, gaps },
+};
+const reportFinding = {
+  fingerprint: "abc",
+  category: "security",
+  severity: "high",
+  confidence: "high",
+  status: "false_positive",
+  titleTh: "หัวข้อ",
+  impactTh: "ผลกระทบ",
+  location,
+  evidence: [
+    { tool: "gitleaks", ruleId: "github-pat", location },
+    { tool: "osv", ruleId: "GHSA-1", location: pathOnly },
+  ],
+  package: { ...pkg, fixedVersion: "1.0.1" },
+  cwe: "CWE-798",
+  fix,
+};
+const fullReport = {
+  schemaVersion: 1,
+  kind: "report-model",
+  tier: "full",
+  cover: { ...simpleReport.cover, contentHash: "0".repeat(64) },
+  summary: {
+    score: 80,
+    bySeverity,
+    categories: [
+      { category: "security", assessed: true, openFindings: 3, score: 80 },
+      { ...unchecked("performance"), score: null },
+      { ...unchecked("quality"), score: null },
+      { ...unchecked("readiness"), score: null },
+    ],
+  },
+  findings: [reportFinding],
+  scope: {
+    ...simpleReport.scope,
+    engineVersion: "0.0.0",
+    fingerprintVersion: 1,
+    scoringVersion: 1,
+    tools: [
+      { stage: "B2.gitleaks", toolVersion: "1", status: "ok" },
+      {
+        stage: "B2.osv",
+        toolVersion: "1",
+        status: "failed",
+        dataPublishedAt: "2026-01-01T00:00:00Z",
+        coverageNote: "x",
+      },
+    ],
+  },
+};
+
+describe("ReportModelV1", () => {
+  const { projectLabel: _label, ...unlabeled } = simpleReport.cover;
+  const { package: _package, cwe: _cwe, fix: _fix, ...plainFinding } = reportFinding;
+  const both = (payload: unknown) => [
+    reportModelV1Schema.safeParse(payload).data as unknown,
+    reportFromJson.safeParse(JSON.parse(JSON.stringify(payload))).success,
+  ];
+
+  test.each([
+    ["a simple report", simpleReport],
+    ["a full report", fullReport],
+    ["a simple report without a label", { ...simpleReport, cover: unlabeled }],
+    ["no verdict and no score", { ...simpleReport, cover: { ...unlabeled, light: null } }],
+    ["no top finding", { ...simpleReport, topFindings: [] }],
+    ["three top findings", { ...simpleReport, topFindings: [topFinding, topFinding, topFinding] }],
+    ["a full report without findings", { ...fullReport, findings: [] }],
+    ["a finding without its optional fields", { ...fullReport, findings: [{ ...plainFinding, location: pathOnly }] }],
+  ])("accepts %s", (_name, payload) => {
+    expect(both(payload)).toStrictEqual([payload, true]);
+  });
+
+  test.each(withUnknownKeys(simpleReport))("a simple report ignores an unknown key in %s", (_at, payload) => {
+    expect(both(payload)).toStrictEqual([simpleReport, true]);
+  });
+
+  test.each(withUnknownKeys(fullReport))("a full report ignores an unknown key in %s", (_at, payload) => {
+    expect(both(payload)).toStrictEqual([fullReport, true]);
+  });
+
+  test("paid fields in a simple report are gone after parsing", () => {
+    const mixed = {
+      ...fullReport,
+      ...simpleReport,
+      cover: { ...fullReport.cover, ...simpleReport.cover },
+      summary: { ...fullReport.summary, categories: fullReport.summary.categories },
+      topFindings: [{ ...reportFinding, ...topFinding }],
+      scope: { ...fullReport.scope, ...simpleReport.scope },
+    };
+    expect(both(mixed)).toStrictEqual([simpleReport, true]);
+  });
+
+  test("a simple report has these fields and no other, optional ones included", () => {
+    const keysOf = (schema: z.core.JSONSchema.BaseSchema, at: string): string[] => {
+      const variants = [...(schema.oneOf ?? []), ...(schema.anyOf ?? []), ...(schema.prefixItems ?? [])];
+      const items =
+        schema.items && typeof schema.items === "object" && !Array.isArray(schema.items) ? [schema.items] : [];
+      const inner = [...variants, ...items].flatMap((part) => (typeof part === "object" ? keysOf(part, at) : []));
+      const own = Object.entries(schema.properties ?? {}).flatMap(([key, value]) => {
+        const path = at === "" ? key : `${at}.${key}`;
+        return typeof value === "object" ? [path, ...keysOf(value, path)] : [path];
+      });
+      return [...own, ...inner];
+    };
+    const [simple] = reportModelV1Schema.options;
+    expect([...new Set(keysOf(z.toJSONSchema(simple, { io: "input" }), ""))].sort()).toEqual([
+      "cover",
+      "cover.auditedAt",
+      "cover.light",
+      "cover.projectLabel",
+      "kind",
+      "schemaVersion",
+      "scope",
+      "scope.complete",
+      "scope.gaps",
+      "scope.gaps.failed",
+      "scope.gaps.partial",
+      "scope.gaps.skipped",
+      "scope.gaps.timeout",
+      "scope.method",
+      "summary",
+      "summary.bySeverity",
+      "summary.bySeverity.critical",
+      "summary.bySeverity.high",
+      "summary.bySeverity.info",
+      "summary.bySeverity.low",
+      "summary.bySeverity.medium",
+      "summary.categories",
+      "summary.categories.assessed",
+      "summary.categories.category",
+      "summary.categories.openFindings",
+      "summary.score",
+      "tier",
+      "topFindings",
+      "topFindings.impactTh",
+      "topFindings.titleTh",
+    ]);
+  });
+
+  const withSummary = (patch: object) => ({ ...simpleReport, summary: { ...simpleReport.summary, ...patch } });
+  const withFullSummary = (patch: object) => ({ ...fullReport, summary: { ...fullReport.summary, ...patch } });
+  const withCover = (patch: object) => ({ ...simpleReport, cover: { ...simpleReport.cover, ...patch } });
+  const withScope = (patch: object) => ({ ...simpleReport, scope: { ...simpleReport.scope, ...patch } });
+  const withFullScope = (patch: object) => ({ ...fullReport, scope: { ...fullReport.scope, ...patch } });
+  const withReportFinding = (patch: object) => ({ ...fullReport, findings: [{ ...reportFinding, ...patch }] });
+  const [first, ...others] = simpleReport.summary.categories;
+  const [firstFull, secondFull, ...otherFull] = fullReport.summary.categories;
+
+  test.each([
+    ["a simple report called full", { ...simpleReport, tier: "full" }],
+    ["a full report called simple", { ...fullReport, tier: "simple" }],
+    ["a full report with broken findings", { ...fullReport, ...{ topFindings: [], findings: null } }],
+    ["an audit tier", { ...fullReport, ...simpleReport, tier: "basic" }],
+    ["no tier", { ...fullReport, ...simpleReport, tier: undefined }],
+    ["another kind", { ...simpleReport, kind: "audit-result" }],
+    ["a newer schemaVersion", { ...simpleReport, schemaVersion: 2 }],
+    ["four top findings", { ...simpleReport, topFindings: Array(4).fill(topFinding) }],
+    ["a top finding without a text", { ...simpleReport, topFindings: [{ ...topFinding, titleTh: "" }] }],
+    ["a missing light", withCover({ light: undefined })],
+    ["an unknown light", withCover({ light: "blue" })],
+    ["a date with an offset", withCover({ auditedAt: "2026-01-01T07:00:00+07:00" })],
+    ["an empty label", withCover({ projectLabel: "" })],
+    ["a label that is null", withCover({ projectLabel: null })],
+    ["a missing score", withSummary({ score: undefined })],
+    ["a score above 100", withSummary({ score: 101 })],
+    ["a severity without a count", withSummary({ bySeverity: { ...bySeverity, info: undefined } })],
+    ["a negative count", withSummary({ bySeverity: { ...bySeverity, high: -1 } })],
+    ["a count that is not whole", withSummary({ bySeverity: { ...bySeverity, high: 0.5 } })],
+    ["three categories", withSummary({ categories: others })],
+    ["five categories", withSummary({ categories: [first, ...others, first] })],
+    ["categories in another order", withSummary({ categories: [...others, first] })],
+    ["one category twice", withSummary({ categories: [first, first, ...others.slice(1)] })],
+    ["an unchecked category with a count", withSummary({ categories: [{ ...first, assessed: false }, ...others] })],
+    ["a checked category without a count", withSummary({ categories: [{ ...first, openFindings: null }, ...others] })],
+    [
+      "an unchecked category with a score",
+      withFullSummary({ categories: [firstFull, { ...secondFull, score: 100 }, ...otherFull] }),
+    ],
+    [
+      "a checked category without a score",
+      withFullSummary({ categories: [{ ...firstFull, score: null }, secondFull, ...otherFull] }),
+    ],
+    ["another method", withScope({ method: "manual" })],
+    ["gaps without a count", withScope({ gaps: { ...gaps, partial: undefined } })],
+    ["gaps as notes", withScope({ gaps: { ...gaps, failed: ["x"] } })],
+    ["a full report without a content hash", { ...fullReport, cover: simpleReport.cover }],
+    ["a full report without versions", withFullScope({ fingerprintVersion: undefined })],
+    ["a failed tool without a note", withFullScope({ tools: [{ stage: "B2.a", toolVersion: "1", status: "failed" }] })],
+    ["a finding with half a location", withReportFinding({ location: { path, startLine: 1 } })],
+    ["a finding without evidence", withReportFinding({ evidence: undefined })],
+    ["evidence with half a location", withReportFinding({ evidence: [{ tool: "t", ruleId: "r", location: {} }] })],
+    ["a finding with a broken package", withReportFinding({ package: { name: "a" } })],
+  ])("rejects %s", (_name, payload) => {
+    expect(both(payload)).toEqual([undefined, false]);
+  });
+});
+
 test("the committed JSON Schema files match the contracts", () => {
+  const files = readdirSync(new URL("../schemas/", import.meta.url)).sort();
+  expect(files).toEqual([
+    "audit-failure.v1.json",
+    "audit-result.v1.json",
+    "job-manifest.v1.json",
+    "job-output.v1.json",
+    "report-model.v1.json",
+  ]);
+  expect(Object.keys(exported).sort()).toEqual(files);
   for (const [name, text] of Object.entries(exported)) {
     expect(readFileSync(new URL(`../schemas/${name}`, import.meta.url), "utf8"), `run "bun run schema"`).toBe(text);
   }
