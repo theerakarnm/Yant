@@ -86,6 +86,18 @@ describe("prepareWorkspace", () => {
     ]);
   });
 
+  test("lists files, files left out and reasons in a fixed order", async () => {
+    const files = { "b.ts": "b", "a/z.ts": "z", "a-b.ts": "x", "B.ts-": "B", "a/a.ts": "a" };
+    const left = { "z.png": "\0", "y.txt": "x".repeat(2000), "a/y.txt": "x".repeat(2000) };
+    const repo = await makeRepo({ ...files, ...left });
+    await symlink("missing", join(repo, "a.link"));
+    const workspace = await prepareWorkspace(repo, { maxFileBytes: 1024 });
+    workspace.cleanUp();
+    expect(workspace.files).toEqual(["B.ts-", "a-b.ts", "a/a.ts", "a/z.ts", "b.ts"]);
+    expect(workspace.omittedFiles).toEqual(["a.link", "a/y.txt", "y.txt", "z.png"]);
+    expect(workspace.coverageNote).toBe("Not scanned: 1 binary; 2 over 1024 bytes; 1 links or special files.");
+  });
+
   test("a copy with nothing left out names nothing", async () => {
     const workspace = await prepareWorkspace(await makeRepo({ "a.ts": "a", ".git/config": "", "dist/a.js": "" }));
     await workspace.cleanUp();
