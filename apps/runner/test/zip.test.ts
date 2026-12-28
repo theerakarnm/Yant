@@ -37,20 +37,26 @@ const readJson = (path: string): unknown => JSON.parse(readFileSync(path, "utf8"
 const sha256 = (path: string) => new Bun.CryptoHasher("sha256").update(readFileSync(path)).digest("hex");
 const badChecksum = { crc: 1 };
 
-test.skipIf(skipGitleaks)("AC-9: a good zip gives a result with the job ID", async () => {
+test.skipIf(skipGitleaks)("AC-9: a good zip gives a result with the job ID and the project label", async () => {
   const token = fakeGithubToken();
-  const manifest = { outputKey: "results/new/result.json" };
+  const manifest = { projectLabel: "ร้านค้า", outputKey: "results/new/result.json" };
   const { store, args, jobId } = makeZipStore({ sample: "leaky", secret: token, manifest });
   const [cli, { exitCode, stdout, stderr }] = await Promise.all([scan(join(store, "input")), runRunner(args)]);
   expect({ exitCode, stdout }, stderr).toEqual({ exitCode: 0, stdout: "" });
   const output = join(store, "results/new/result.json");
   const result = readResult(output);
   expect(jobOutputV1Schema.parse(readJson(output))).toEqual(result);
-  expect(result).toMatchObject({ kind: "audit-result", jobId });
+  expect(result).toMatchObject({ kind: "audit-result", jobId, projectLabel: "ร้านค้า" });
   expect(result.findings).toHaveLength(1);
   expect(comparable(result)).toEqual(comparable(cli.result));
   expect(JSON.stringify(result) + stderr).not.toContain(token.slice(4, 16));
   expect(readdirSync(join(store, "results/new"))).toEqual(["result.json"]);
+});
+
+test("a result has no project label when the manifest has none", async () => {
+  const { args, output } = makeZipStore();
+  expect((await runRunner(args)).exitCode).toBe(0);
+  expect(readResult(output)).not.toHaveProperty("projectLabel");
 });
 
 test.each<[string, string, (store: string) => string]>([

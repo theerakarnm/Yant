@@ -43,6 +43,7 @@ async function main(): Promise<void> {
       jobId: manifest.jobId,
       tier: manifest.tier,
       maxMinutes: manifest.budget.maxMinutes,
+      ...(manifest.projectLabel === undefined ? {} : { projectLabel: manifest.projectLabel }),
       adapters: [gitleaks, osv],
       dataRoot,
       log,
