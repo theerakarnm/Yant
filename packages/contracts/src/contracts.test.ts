@@ -738,6 +738,73 @@ describe("ReportModelV1", () => {
   });
 });
 
+describe.each<[string, z.ZodType, z.ZodType, (projectLabel: string) => object, string[]]>([
+  [
+    "the manifest",
+    jobManifestV1Schema,
+    manifestFromJson,
+    (projectLabel) => ({ ...manifest, projectLabel }),
+    ["projectLabel"],
+  ],
+  [
+    "the result",
+    auditResultV1Schema,
+    resultFromJson,
+    (projectLabel) => ({ ...result, projectLabel }),
+    ["projectLabel"],
+  ],
+  ...[simpleReport, fullReport].map(
+    (report): [string, z.ZodType, z.ZodType, (projectLabel: string) => object, string[]] => [
+      `the ${report.tier} report`,
+      reportModelV1Schema,
+      reportFromJson,
+      (projectLabel) => ({ ...report, cover: { ...report.cover, projectLabel } }),
+      ["cover", "projectLabel"],
+    ],
+  ),
+])("AC-31: the label in %s", (_payload, schema, fromJson, withLabel, at) => {
+  const both = (label: string) => ({
+    issues: schema.safeParse(withLabel(label)).error?.issues.map((issue) => issue.path),
+    json: fromJson.safeParse(withLabel(label)).success,
+  });
+
+  test.each([
+    ["C0 control characters", 0x00, 0x1f],
+    ["DEL and C1 control characters", 0x7f, 0x9f],
+    ["the Arabic letter mark", 0x061c, 0x061c],
+    ["the left-to-right and right-to-left marks", 0x200e, 0x200f],
+    ["bidirectional embeddings and overrides", 0x202a, 0x202e],
+    ["bidirectional isolates", 0x2066, 0x2069],
+    ["the line and paragraph separators", 0x2028, 0x2029],
+  ])("AC-31: rejects %s anywhere in the text", (_name, first, last) => {
+    for (let code = first; code <= last; code++) {
+      const character = String.fromCharCode(code);
+      for (const label of [`a${character}b`, `${character}a`, `a${character}`, character]) {
+        expect(both(label), `U+${code.toString(16)}`).toEqual({ issues: [at], json: false });
+      }
+    }
+  });
+
+  test.each([
+    ["a space", " "],
+    ["120 spaces", " ".repeat(120)],
+    ["a no-break space and an ideographic space", "\u00a0\u3000"],
+  ])("AC-31: rejects a label of only %s", (_name, label) => {
+    expect(both(label)).toEqual({ issues: [at], json: false });
+  });
+
+  test.each([
+    ["Thai text", "ร้านค้า น้ำใจ"],
+    ["an emoji with U+200D", "\u{1f469}\u200d\u{1f4bb}"],
+    ["U+200C inside text", "\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645"],
+    ["Hebrew and Arabic text", "\u05e9\u05dc\u05d5\u05dd \u0633\u0644\u0627\u0645"],
+    ["white space around text", " a "],
+    ["the neighbours of every rejected range", "~\u00a0\u061b\u061d\u200b\u2010\u2027\u202f\u2065\u206a"],
+  ])("AC-31: accepts %s", (_name, label) => {
+    expect(both(label)).toEqual({ issues: undefined, json: true });
+  });
+});
+
 test("the committed JSON Schema files match the contracts", () => {
   const files = readdirSync(new URL("../schemas/", import.meta.url)).sort();
   expect(files).toEqual([

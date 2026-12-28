@@ -59,6 +59,10 @@ describe("rejects with exit code 2 and writes nothing", () => {
     ["another stage", { stage: "deep" }, 'only tier "basic"'],
     ["an unknown schema version", { schemaVersion: 2 }, "schemaVersion"],
     ["a credential", { apiKey: secretValue }, "unrecognized_keys"],
+    ["AC-31: a label with a control character", { projectLabel: `a\n${secretValue}` }, "projectLabel: invalid_format"],
+    ["AC-31: a label that reverses text", { projectLabel: `a\u202e${secretValue}` }, "projectLabel: invalid_format"],
+    ["AC-31: a label with a line separator", { projectLabel: `a\u2028${secretValue}` }, "projectLabel: invalid_format"],
+    ["AC-31: a label of only white space", { projectLabel: " \u3000" }, "projectLabel: invalid_format"],
   ])("%s", async (_name, patch, message) => {
     const { store, manifestPath } = makeStore("clean", "", patch);
     symlinkSync(temp, join(store, "escape"));

@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { printableText } from "./printable-text.ts";
 
 export const SCHEMA_VERSION = 1;
 
@@ -7,7 +6,15 @@ export const tierSchema = z.enum(["basic", "full"]);
 export type Tier = z.infer<typeof tierSchema>;
 
 /** The name the host gives the scanned project. It comes from a person, so it is text and never an identifier. */
-export const projectLabelSchema = printableText(120);
+export const projectLabelSchema = z
+  .string()
+  .min(1)
+  .max(120)
+  .regex(
+    // Bidirectional controls could make a report show another name, but emoji and some scripts need the joiners.
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: rejecting them is the purpose of this pattern
+    /^(?!\s+$)[^\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]*$/,
+  );
 
 /**
  * A path relative to the scanned root, with "/" separators.
