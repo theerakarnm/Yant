@@ -13,7 +13,11 @@ export const DEFAULT_MAX_FILE_BYTES = 5 * MB;
 const MAX_TOTAL_BYTES = 500 * MB;
 const MAX_FILES = 100_000;
 
-const EXCLUDED_FOLDERS = new Set([".git", "node_modules", ".next", "dist"]);
+/** Left out without a note, because no code of the project is in them. */
+const SILENT_FOLDERS = new Set([".git", "__MACOSX"]);
+const EXCLUDED_FOLDERS = new Set([...SILENT_FOLDERS, "node_modules", ".next", "dist"]);
+/** In a git worktree or submodule .git is a file. */
+const EXCLUDED_FILES = new Set([".git", ".DS_Store"]);
 const BINARY_EXTENSIONS = new Set(
   (
     ".png .jpg .jpeg .gif .webp .avif .ico .bmp .tiff .psd .woff .woff2 .ttf .otf .eot .mp3 .mp4 .mov .avi .webm .wav " +
@@ -144,8 +148,7 @@ async function listFiles(root: string, skip: Skip, excluded: Set<string>): Promi
         if (EXCLUDED_FOLDERS.has(entry.name)) excluded.add(entry.name);
         else folders.push(path);
       } else if (entry.isFile()) {
-        // In a git worktree or submodule .git is a file.
-        if (entry.name !== ".git") files.push(path);
+        if (!EXCLUDED_FILES.has(entry.name)) files.push(path);
       } else {
         skip("link", path); // Also sockets and named pipes: reading a pipe would hang.
       }
@@ -197,7 +200,7 @@ function describeGaps(skipped: Map<SkipReason, number>, excluded: Set<string>, m
   const parts = labels
     .filter(([reason]) => skipped.has(reason))
     .map(([reason, label]) => `${skipped.get(reason)} ${label}`);
-  const folders = [...excluded].filter((name) => name !== ".git").sort();
+  const folders = [...excluded].filter((name) => !SILENT_FOLDERS.has(name)).sort();
   if (folders.length > 0) parts.push(`folders named ${folders.join(", ")}`);
   return parts.length === 0 ? undefined : `Not scanned: ${parts.join("; ")}.`;
 }

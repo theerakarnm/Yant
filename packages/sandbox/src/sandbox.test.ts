@@ -86,6 +86,19 @@ describe("prepareWorkspace", () => {
     ]);
   });
 
+  test("leaves the metadata of macOS out at any depth, without a note", async () => {
+    const clean = await prepareWorkspace(await makeRepo({ "a.ts": "a", "web/b.ts": "b" }));
+    clean.cleanUp();
+    const files = { "a.ts": "a", ".DS_Store": "1", "web/b.ts": "b", "web/.DS_Store": "2" };
+    const metadata = { "__MACOSX/._a.ts": "3", "web/__MACOSX/dist/x.ts": "4" };
+    const workspace = await prepareWorkspace(await makeRepo({ ...files, ...metadata }));
+    workspace.cleanUp();
+    expect(workspace.files).toEqual(["a.ts", "web/b.ts"]);
+    expect(workspace.omittedFiles).toEqual([]);
+    expect(workspace.coverageNote).toBeUndefined();
+    expect(workspace.contentHash).toBe(clean.contentHash);
+  });
+
   test("lists files, files left out and reasons in a fixed order", async () => {
     const files = { "b.ts": "b", "a/z.ts": "z", "a-b.ts": "x", "B.ts-": "B", "a/a.ts": "a" };
     const left = { "z.png": "\0", "y.txt": "x".repeat(2000), "a/y.txt": "x".repeat(2000) };
