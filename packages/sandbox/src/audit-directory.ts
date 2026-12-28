@@ -1,8 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { rmSync } from "node:fs";
 import type { AuditResultV1 } from "@yant/contracts";
 import { type AuditRequest, runAudit, type ScannerAdapter } from "@yant/core";
-import { killRunningCommands, runCommand } from "./command.ts";
+import { runCommand } from "./command.ts";
 import { readScannerData } from "./scanner-data.ts";
 import { type PrepareOptions, prepareWorkspace } from "./workspace.ts";
 
@@ -20,15 +19,6 @@ export async function auditDirectory(directory: string, options: AuditDirectoryO
     ...(ignoreFile === undefined ? {} : { ignoreFile }),
     ...(maxFileBytes === undefined ? {} : { maxFileBytes }),
   });
-  // A signal skips "finally", which would leave a copy of the scanned source on disk.
-  const stop = (exitCode: number) => () => {
-    killRunningCommands();
-    rmSync(workspace.root, { recursive: true, force: true });
-    process.exit(exitCode);
-  };
-  const onInterrupt = stop(130);
-  const onTerminate = stop(143);
-  process.on("SIGINT", onInterrupt).on("SIGTERM", onTerminate);
   try {
     log(`copied ${workspace.files.length} files`);
     return await runAudit(request, adapters, {
@@ -40,7 +30,6 @@ export async function auditDirectory(directory: string, options: AuditDirectoryO
       log,
     });
   } finally {
-    process.off("SIGINT", onInterrupt).off("SIGTERM", onTerminate);
-    await workspace.cleanUp();
+    workspace.cleanUp();
   }
 }
