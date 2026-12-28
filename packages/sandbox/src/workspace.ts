@@ -4,6 +4,7 @@ import { open, readdir, readFile, realpath, stat } from "node:fs/promises";
 import { dirname, extname, join, relative, resolve } from "node:path";
 import type { Workspace } from "@yant/core";
 import { InputError } from "./input-error.ts";
+import { describeSize } from "./limits.ts";
 import { createTempFolder } from "./temp-folder.ts";
 
 const MB = 1024 * 1024;
@@ -64,7 +65,8 @@ export async function prepareWorkspace(directory: string, options: PrepareOption
     let totalBytes = 0;
 
     // The list is complete before the first copy, so a temp folder inside the input is never copied into itself.
-    for (const path of await listFiles(input, skip, excluded)) {
+    // Sorted, because the order of a folder differs between file systems.
+    for (const path of (await listFiles(input, skip, excluded)).sort()) {
       const source = join(input, path);
       if (source === ignoreFile) continue;
       const content = await readRegularFile(source, maxFileBytes);
@@ -95,7 +97,7 @@ export async function prepareWorkspace(directory: string, options: PrepareOption
       reportDir,
       contentHash: hashContent(hashes),
       files: hashes.map(([path]) => path),
-      omittedFiles,
+      omittedFiles: omittedFiles.sort(),
       totalBytes,
       ...(coverageNote === undefined ? {} : { coverageNote }),
       readText: (path) => readFile(join(copyDir, path), "utf8"),
@@ -186,13 +188,15 @@ function hashContent(files: readonly [path: string, sha256: string][]): string {
 }
 
 function describeGaps(skipped: Map<SkipReason, number>, excluded: Set<string>, maxFileBytes: number) {
-  const labels: Record<SkipReason, string> = {
-    binary: "binary",
-    "too-large": `over ${maxFileBytes / MB} MB`,
-    link: "links or special files",
-    unreadable: "unreadable",
-  };
-  const parts = [...skipped].map(([reason, count]) => `${count} ${labels[reason]}`);
+  const labels: [SkipReason, string][] = [
+    ["binary", "binary"],
+    ["too-large", `over ${describeSize(maxFileBytes)}`],
+    ["link", "links or special files"],
+    ["unreadable", "unreadable"],
+  ];
+  const parts = labels
+    .filter(([reason]) => skipped.has(reason))
+    .map(([reason, label]) => `${skipped.get(reason)} ${label}`);
   const folders = [...excluded].filter((name) => name !== ".git").sort();
   if (folders.length > 0) parts.push(`folders named ${folders.join(", ")}`);
   return parts.length === 0 ? undefined : `Not scanned: ${parts.join("; ")}.`;
