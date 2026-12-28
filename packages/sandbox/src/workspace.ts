@@ -6,6 +6,7 @@ import { InputError, RejectedInputError } from "./input-error.ts";
 import { type IntakeLimits, resolveLimits } from "./limits.ts";
 import { EXCLUDED_FILES, EXCLUDED_FOLDERS, type SkipReason, SourceCopy, type WriteFile } from "./source-copy.ts";
 import { createTempFolder } from "./temp-folder.ts";
+import { isCaseSensitive, unpackZip, type ZipPorts } from "./zip.ts";
 
 export interface PrepareOptions extends Partial<IntakeLimits> {
   /** A file to leave out, used for an output file that sits inside the scanned directory. */
@@ -13,7 +14,7 @@ export interface PrepareOptions extends Partial<IntakeLimits> {
 }
 
 /** What tests replace. */
-export interface PreparePorts {
+export interface PreparePorts extends ZipPorts {
   writeFile: WriteFile;
 }
 
@@ -26,14 +27,17 @@ export interface PreparedWorkspace extends Workspace {
   cleanUp(): void;
 }
 
-/** Copies a directory to a temp folder. The original is only read, and nothing in it is executed or followed. */
+/**
+ * Copies a directory or unpacks a zip file into a temp folder. The original is only read, and nothing in it is executed
+ * or followed.
+ */
 export async function prepareWorkspace(
-  directory: string,
+  path: string,
   options: PrepareOptions = {},
   ports: Partial<PreparePorts> = {},
 ): Promise<PreparedWorkspace> {
   const limits = resolveLimits(options);
-  const input = await resolveDirectory(directory);
+  const input = await resolveInput(path);
   const ignoreFile = options.ignoreFile === undefined ? undefined : await resolveOutput(options.ignoreFile);
   const { path: root, remove: cleanUp } = createTempFolder();
   try {
@@ -46,7 +50,8 @@ export async function prepareWorkspace(
     mkdirSync(reportDir);
 
     const copy = new SourceCopy(sourceRoot, limits, ports.writeFile);
-    await copyDirectory(input, ignoreFile, limits, copy);
+    if (input.isDirectory) await copyDirectory(input.path, ignoreFile, limits, copy);
+    else await unpackZip(input.path, root, limits, copy, { now: Date.now, isCaseSensitive, ...ports });
     return {
       root,
       toolDir,
@@ -63,14 +68,16 @@ export async function prepareWorkspace(
   }
 }
 
-async function resolveDirectory(directory: string): Promise<string> {
+/** The file system decides what the input is. Its name says nothing, so it plays no part. */
+async function resolveInput(input: string): Promise<{ path: string; isDirectory: boolean }> {
   try {
-    const path = await realpath(directory);
-    if ((await stat(path)).isDirectory()) return path;
+    const path = await realpath(input);
+    const info = await stat(path);
+    if (info.isDirectory() || info.isFile()) return { path, isDirectory: info.isDirectory() };
   } catch {
-    // Reported below together with "exists but is not a directory".
+    // Reported below together with an input that is something else, such as a pipe.
   }
-  throw new InputError(`not a readable directory: ${directory}`);
+  throw new InputError(`not a readable directory or zip file: ${input}`);
 }
 
 /** The file itself may not exist yet, so only its folder is resolved. */
