@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -9,6 +9,7 @@ import { runCommand } from "./command.ts";
 import { resolveDataRoot } from "./data-root.ts";
 import { InputError } from "./input-error.ts";
 import { readScannerData } from "./scanner-data.ts";
+import { writeNewFile } from "./source-copy.ts";
 import { prepareWorkspace } from "./workspace.ts";
 
 const hostTemp = process.env.TMPDIR;
@@ -135,6 +136,72 @@ describe("prepareWorkspace", () => {
     for (const input of [join(temp, "missing"), file, await makeRepo({}), await makeRepo({ "dist/a.js": "1" })]) {
       await expect(prepareWorkspace(input)).rejects.toBeInstanceOf(InputError);
     }
+    expect(readdirSync(tmpdir())).toEqual([]);
+  });
+});
+
+describe("prepareWorkspace limits and errors", () => {
+  test.each([
+    ["too many files", { maxFiles: 2 }, "input_too_many_files", { name: "maxFiles", max: 2 }],
+    ["too many bytes", { maxTotalBytes: 5 }, "input_too_large", { name: "maxTotalBytes", max: 5 }],
+  ])("a directory with %s is rejected with a code", async (_name, limits, code, limit) => {
+    const repo = await makeRepo({ "a.ts": "aa", "b/b.ts": "bb", "c.ts": "cc", "node_modules/d.js": "dd" });
+    await expect(prepareWorkspace(repo, limits)).rejects.toMatchObject({ name: "RejectedInputError", code, limit });
+    expect(readdirSync(tmpdir())).toEqual([]);
+    const highEnough = Object.fromEntries(Object.entries(limits).map(([name, max]) => [name, max + 1]));
+    const { files, totalBytes, cleanUp } = await prepareWorkspace(repo, highEnough);
+    cleanUp();
+    expect({ files, totalBytes }).toEqual({ files: ["a.ts", "b/b.ts", "c.ts"], totalBytes: 6 });
+  });
+
+  test("files that are left out do not count against the total size", async () => {
+    const repo = await makeRepo({ "a.ts": "aa", "big.txt": "x".repeat(50), "a.png": "\0".repeat(20) });
+    const { totalBytes, cleanUp } = await prepareWorkspace(repo, { maxTotalBytes: 2, maxFileBytes: 20 });
+    cleanUp();
+    expect(totalBytes).toBe(2);
+  });
+
+  test.each([
+    ["nothing", {}],
+    ["only excluded folders", { "dist/a.js": "1", ".DS_Store": "1" }],
+    ["only a binary file", { "a.png": "\0" }],
+  ])("a directory with %s is rejected, because there is nothing to scan", async (_name, files) => {
+    await expect(prepareWorkspace(await makeRepo(files))).rejects.toMatchObject({ code: "input_no_files" });
+  });
+
+  test("writes private files, and only those that are scanned", async () => {
+    const written: string[] = [];
+    const repo = await makeRepo({ "a/b.sh": "b", "a.png": "\0", "dist/a.js": "1" });
+    await chmod(join(repo, "a/b.sh"), 0o777);
+    const workspace = await prepareWorkspace(
+      repo,
+      {},
+      {
+        writeFile: (path, content) => {
+          written.push(path);
+          writeNewFile(path, content);
+        },
+      },
+    );
+    const mode = (path: string) => (statSync(join(workspace.sourceRoot, path)).mode & 0o7777).toString(8);
+    expect([mode("a"), mode("a/b.sh")]).toEqual(["700", "600"]);
+    expect(written).toEqual([join(workspace.sourceRoot, "a/b.sh")]);
+    expect(readdirSync(workspace.sourceRoot)).toEqual(["a"]);
+    workspace.cleanUp();
+  });
+
+  test.each([
+    ["EEXIST", InputError, "names that this machine cannot keep apart"],
+    ["ENOSPC", Error, "cannot write to the temp folder (ENOSPC)"],
+  ])("a write that fails with %s does not name the file", async (code, type, message) => {
+    const repo = await makeRepo({ "marker.ts": "a" });
+    const writeFile = (path: string) => {
+      throw Object.assign(new Error(`${code}: open '${path}'`), { code, path });
+    };
+    const error = await prepareWorkspace(repo, {}, { writeFile }).catch((reason) => reason);
+    expect(error).toBeInstanceOf(type);
+    expect(error.message).toContain(message);
+    expect(Bun.inspect(error)).not.toContain("marker");
     expect(readdirSync(tmpdir())).toEqual([]);
   });
 });

@@ -14,14 +14,11 @@ export interface AuditDirectoryOptions extends AuditRequest, PrepareOptions {
 
 /** Runs `runAudit` on a temp copy of a directory. The copy is removed afterwards, also on Ctrl-C and SIGTERM. */
 export async function auditDirectory(directory: string, options: AuditDirectoryOptions): Promise<AuditResultV1> {
-  const { adapters, dataRoot, log, ignoreFile, maxFileBytes, ...request } = options;
-  const workspace = await prepareWorkspace(directory, {
-    ...(ignoreFile === undefined ? {} : { ignoreFile }),
-    ...(maxFileBytes === undefined ? {} : { maxFileBytes }),
-  });
+  const { adapters, dataRoot, log } = options;
+  const workspace = await prepareWorkspace(directory, options);
   try {
     log(`copied ${workspace.files.length} files`);
-    return await runAudit(request, adapters, {
+    return await runAudit(options, adapters, {
       workspace,
       runCommand: (spec) => runCommand(spec, workspace.toolDir, workspace.root),
       scannerData: (id) => readScannerData(dataRoot, id),
