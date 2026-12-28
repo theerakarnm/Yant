@@ -1,10 +1,10 @@
 import { createHash } from "node:crypto";
-import { constants } from "node:fs";
-import { mkdir, mkdtemp, open, readdir, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { constants, mkdirSync, writeFileSync } from "node:fs";
+import { open, readdir, readFile, realpath, stat } from "node:fs/promises";
 import { dirname, extname, join, relative, resolve } from "node:path";
 import type { Workspace } from "@yant/core";
 import { InputError } from "./input-error.ts";
+import { createTempFolder } from "./temp-folder.ts";
 
 const MB = 1024 * 1024;
 export const DEFAULT_MAX_FILE_BYTES = 5 * MB;
@@ -31,7 +31,8 @@ export interface PreparedWorkspace extends Workspace {
   root: string;
   /** Working directory for tools. It contains only the copy, in `sourceDir`. */
   toolDir: string;
-  cleanUp(): Promise<void>;
+  /** Must run when the audit ends. Until then a signal removes the folder too. */
+  cleanUp(): void;
 }
 
 type SkipReason = "binary" | "too-large" | "link" | "unreadable";
@@ -42,16 +43,15 @@ export async function prepareWorkspace(directory: string, options: PrepareOption
   const maxFileBytes = options.maxFileBytes ?? DEFAULT_MAX_FILE_BYTES;
   const input = await resolveDirectory(directory);
   const ignoreFile = options.ignoreFile === undefined ? undefined : await resolveOutput(options.ignoreFile);
-  const root = await realpath(await mkdtemp(join(tmpdir(), "yant-")));
-  const cleanUp = () => rm(root, { recursive: true, force: true });
+  const { path: root, remove: cleanUp } = createTempFolder();
   try {
     const toolDir = join(root, "scan");
     // A fixed, neutral name: gitleaks skips folders called node_modules or env by itself.
     const sourceDir = "source";
     const copyDir = join(toolDir, sourceDir);
     const reportDir = join(root, "reports");
-    await mkdir(copyDir, { recursive: true });
-    await mkdir(reportDir);
+    mkdirSync(copyDir, { recursive: true });
+    mkdirSync(reportDir);
 
     const skipped = new Map<SkipReason, number>();
     const omittedFiles: string[] = [];
@@ -79,8 +79,9 @@ export async function prepareWorkspace(directory: string, options: PrepareOption
       totalBytes += content.length;
       if (totalBytes > MAX_TOTAL_BYTES)
         throw new InputError(`the directory holds more than ${MAX_TOTAL_BYTES / MB} MB`);
-      await mkdir(dirname(join(copyDir, path)), { recursive: true });
-      await writeFile(join(copyDir, path), content, { mode: 0o600 });
+      // Synchronous, so no write can still be on its way when a signal removes the folder.
+      mkdirSync(dirname(join(copyDir, path)), { recursive: true });
+      writeFileSync(join(copyDir, path), content, { mode: 0o600 });
       hashes.push([path, createHash("sha256").update(content).digest("hex")]);
     }
     if (hashes.length === 0) throw new InputError("the directory has no files to scan");
@@ -101,7 +102,7 @@ export async function prepareWorkspace(directory: string, options: PrepareOption
       cleanUp,
     };
   } catch (error) {
-    await cleanUp();
+    cleanUp();
     throw error;
   }
 }
