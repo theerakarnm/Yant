@@ -49,7 +49,7 @@ export async function prepareWorkspace(
     mkdirSync(sourceRoot, { recursive: true });
     mkdirSync(reportDir);
 
-    const copy = new SourceCopy(sourceRoot, limits, ports.writeFile);
+    const copy = new SourceCopy(sourceRoot, input.isDirectory ? "directory" : "zip", limits, ports.writeFile);
     if (input.isDirectory) await copyDirectory(input.path, ignoreFile, limits, copy);
     else await unpackZip(input.path, root, limits, copy, { now: Date.now, isCaseSensitive, ...ports });
     return {

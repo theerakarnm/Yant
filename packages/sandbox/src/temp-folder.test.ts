@@ -1,7 +1,8 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { writeZip } from "../../../apps/cli/test/zip-writer.ts";
 import { createTempFolder } from "./temp-folder.ts";
 
 let temp: string;
@@ -39,6 +40,18 @@ test.each([
   mkdirSync(repo);
   for (let file = 0; file < 3000; file++) writeFileSync(join(repo, `${file}.ts`), "x");
   expect(await interrupt(repo, signal)).toEqual({ exitCode, stderr: "", left: [] });
+});
+
+test.each([
+  ["SIGINT", 130],
+  ["SIGTERM", 143],
+] as const)("AC-8: %s while a zip is unpacked leaves no temp folder and an unchanged zip", async (signal, exitCode) => {
+  const entries = Array.from({ length: 3000 }, (_, file) => ({ name: `${file}.ts`, content: "x" }));
+  const path = join(temp, `${signal}.zip`);
+  const zip = writeZip(entries);
+  writeFileSync(path, zip);
+  expect(await interrupt(path, signal)).toEqual({ exitCode, stderr: "", left: [] });
+  expect(readFileSync(path).equals(zip)).toBe(true);
 });
 
 test("stops listening for signals after the removal, and when there is no folder to create", () => {

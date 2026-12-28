@@ -16,6 +16,9 @@ const BINARY_EXTENSIONS = new Set(
   ).split(" "),
 );
 
+/** A NUL byte this close to the start makes a file with a binary extension a binary file. */
+export const BINARY_PROBE_BYTES = 8000;
+
 export type SkipReason = "binary" | "too-large" | "link" | "unreadable";
 /** In the order of the coverage note. */
 const SKIP_REASONS: readonly SkipReason[] = ["binary", "too-large", "link", "unreadable"];
@@ -38,6 +41,7 @@ export interface CopiedSource {
  */
 export class SourceCopy {
   readonly #folder: string;
+  readonly #input: "directory" | "zip";
   readonly #limits: IntakeLimits;
   readonly #writeFile: WriteFile;
   readonly #createdFolders = new Set(["."]);
@@ -47,8 +51,9 @@ export class SourceCopy {
   readonly #hashes: [path: string, sha256: string][] = [];
   #totalBytes = 0;
 
-  constructor(folder: string, limits: IntakeLimits, writeFile: WriteFile = writeNewFile) {
+  constructor(folder: string, input: "directory" | "zip", limits: IntakeLimits, writeFile: WriteFile = writeNewFile) {
     this.#folder = folder;
+    this.#input = input;
     this.#limits = limits;
     this.#writeFile = writeFile;
   }
@@ -63,6 +68,7 @@ export class SourceCopy {
     this.#excluded.add(name);
   }
 
+  /** Keeps no reference to `content`, so the caller may reuse its memory. */
   add(path: string, content: Buffer): void {
     if (isBinary(path, content)) {
       this.skip("binary", path);
@@ -76,7 +82,7 @@ export class SourceCopy {
       this.#createFolder(dirname(path));
       this.#writeFile(join(this.#folder, path), content);
     } catch (error) {
-      throw describeWriteError(error);
+      throw this.#describeWriteError(error);
     }
     this.#hashes.push([path, createHash("sha256").update(content).digest("hex")]);
   }
@@ -101,6 +107,20 @@ export class SourceCopy {
     this.#createdFolders.add(path);
   }
 
+  /** The original error names a file of the input, so only its code goes on. */
+  #describeWriteError(error: unknown): Error {
+    const code = error instanceof Error && "code" in error ? String(error.code) : "unknown error";
+    if (code === "EEXIST") {
+      return this.#input === "zip"
+        ? new RejectedInputError("zip_case_collision")
+        : new InputError("the directory has names that this machine cannot keep apart");
+    }
+    if (code === "ENAMETOOLONG" && this.#input === "zip") {
+      return new RejectedInputError("zip_path_too_long", { name: "maxPathBytes", max: this.#limits.maxPathBytes });
+    }
+    return new Error(`cannot write to the temp folder (${code})`);
+  }
+
   #describeGaps(): string | undefined {
     const labels: Record<SkipReason, string> = {
       binary: "binary",
@@ -121,19 +141,12 @@ export class SourceCopy {
  * Needs both a binary extension and a NUL byte. A NUL byte alone would let one odd comment hide a source file,
  * and an extension alone would hide any text file that is renamed to .png.
  */
-function isBinary(path: string, content: Buffer): boolean {
-  return BINARY_EXTENSIONS.has(extname(path).toLowerCase()) && content.subarray(0, 8000).includes(0);
+export function isBinary(path: string, content: Buffer): boolean {
+  return BINARY_EXTENSIONS.has(extname(path).toLowerCase()) && content.subarray(0, BINARY_PROBE_BYTES).includes(0);
 }
 
 /** Same files, same hash: names are NFC because macOS and Linux may store them differently, and sorting ignores locale. */
 function hashContent(files: readonly [path: string, sha256: string][]): string {
   const lines = files.map(([path, sha256]) => `${path.normalize("NFC")}\0${sha256}\0`).sort();
   return createHash("sha256").update(lines.join("")).digest("hex");
-}
-
-/** The original error names a file of the input, so only its code goes on. */
-function describeWriteError(error: unknown): Error {
-  const code = error instanceof Error && "code" in error ? String(error.code) : "unknown error";
-  if (code === "EEXIST") return new InputError("the directory has names that this machine cannot keep apart");
-  return new Error(`cannot write to the temp folder (${code})`);
 }
