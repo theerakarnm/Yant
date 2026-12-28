@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, open, readdir, readFile, realpath, rm, stat, writeFile 
 import { tmpdir } from "node:os";
 import { dirname, extname, join, relative, resolve } from "node:path";
 import type { Workspace } from "@yant/core";
+import { InputError } from "./input-error.ts";
 
 const MB = 1024 * 1024;
 export const DEFAULT_MAX_FILE_BYTES = 5 * MB;
@@ -18,11 +19,6 @@ const BINARY_EXTENSIONS = new Set(
     ".ogg .flac .pdf .zip .gz .tgz .tar .bz2 .xz .7z .rar .jar .wasm .exe .dll .so .dylib .o .a .class .pyc .node"
   ).split(" "),
 );
-
-/** The caller's input cannot be scanned. The message is safe to show. */
-export class InputError extends Error {
-  override name = "InputError";
-}
 
 export interface PrepareOptions {
   maxFileBytes?: number;
