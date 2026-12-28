@@ -2,12 +2,21 @@
   "name": "@yant/contracts",
   "version": "0.0.0",
   "private": true,
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/theerakarnm/Yant.git",
+    "directory": "packages/contracts"
+  },
+  "publishConfig": {
+    "registry": "https://npm.pkg.github.com"
+  },
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
     "./waitlist": "./src/waitlist.ts"
   },
   "dependencies": {
-    "zod": "^4.3.6"
+    "zod": "^4.5.0"
   }
 }

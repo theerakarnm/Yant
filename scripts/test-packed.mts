@@ -9,7 +9,7 @@ import { $ } from "bun";
 const root = fileURLToPath(new URL("..", import.meta.url));
 const project = await mkdtemp(join(tmpdir(), "yant-packed-"));
 try {
-  for (const name of ["contracts", "core"]) {
+  for (const name of ["contracts", "report"]) {
     await $`bun pm pack --destination ${project} --quiet`.cwd(`${root}/packages/${name}/dist`).quiet();
   }
   await Bun.write(`${project}/package.json`, '{ "private": true, "type": "module" }');
@@ -17,9 +17,9 @@ try {
   await $`npm install --no-audit --no-fund ${tarballs}`.cwd(project).quiet();
   await Bun.write(
     `${project}/main.js`,
-    `import { auditResultV1Schema } from "@yant/contracts";
-import { runAudit } from "@yant/core";
-if (typeof runAudit !== "function" || auditResultV1Schema.safeParse({}).success) process.exit(1);
+    `import { auditResultV1Schema } from "@theerakarnm/yant-contracts";
+import { buildReportModel } from "@theerakarnm/yant-report";
+if (typeof buildReportModel !== "function" || auditResultV1Schema.safeParse({}).success) process.exit(1);
 console.log("packed packages import in Node " + process.version);
 `,
   );
