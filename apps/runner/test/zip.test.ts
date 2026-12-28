@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, linkSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { jobOutputV1Schema } from "@yant/contracts";
 import { INTAKE_LIMITS } from "@yant/sandbox";
@@ -182,6 +182,21 @@ describe("AC-19: limits of a job", () => {
     expect(stderr).not.toContain(marker);
     expect(snapshot(store)).toEqual(before);
   });
+});
+
+test.each<[string, string, (input: string) => void]>([
+  ["the same key", "input.zip", () => {}],
+  ["the key in another case, on a disk that ignores case", "INPUT.zip", () => {}],
+  ["a hardlink", "hardlink.zip", (input) => linkSync(input, join(input, "../hardlink.zip"))],
+])("an output that is the input zip, as %s, never changes the zip", async (_name, outputKey, prepare) => {
+  const { args, input } = makeZipStore({ manifest: { outputKey } });
+  prepare(input);
+  const before = sha256(input);
+  const isSameFile = existsSync(join(input, "..", outputKey));
+  const { exitCode, stderr } = await runRunner(args);
+  expect(exitCode, stderr).toBe(isSameFile ? 2 : 0);
+  if (isSameFile) expect(stderr).toBe("yant-runner: outputKey must be a file outside the input\n");
+  expect(sha256(input)).toBe(before);
 });
 
 test("no scan above left a copy behind", () => {
