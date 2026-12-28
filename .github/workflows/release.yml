@@ -1,0 +1,120 @@
+name: release
+
+# A pushed version tag publishes the two packages, after a person has approved the environment.
+# A manual run goes through every check and the dry run, and publishes nothing.
+on:
+  push:
+    tags: ["v*.*.*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One run per tag at a time. A run is never stopped halfway, because it could be between the two packages.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  engine:
+    uses: ./.github/workflows/engine.yml
+    with:
+      fresh-database: false
+
+  verify:
+    needs: engine
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      contracts-sha256: ${{ steps.hashes.outputs.contracts-sha256 }}
+      report-sha256: ${{ steps.hashes.outputs.report-sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The changelog and the check for main need the whole history.
+          fetch-depth: 0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.4
+      # The exact version, because npm makes the tarballs and a repeated run has to make the same bytes.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.22.2
+      # The same step as in engine.yml. The checks fail in CI when one of the two tools is missing.
+      - name: Install gitleaks and osv-scanner
+        run: |
+          download() {
+            url=$(grep -oE "$1" images/scan/Dockerfile)
+            sha=$(grep -B1 -F "$url" images/scan/Dockerfile | grep -oE 'checksum=sha256:[0-9a-f]{64}' | cut -d: -f2)
+            curl -fsSL -o "$2" "$url"
+            echo "$sha  $2" | sha256sum --check
+          }
+          mkdir "$RUNNER_TEMP/bin"
+          download 'https://github.com/gitleaks/[^ ]+\.tar\.gz' "$RUNNER_TEMP/gitleaks.tar.gz"
+          tar -xzf "$RUNNER_TEMP/gitleaks.tar.gz" -C "$RUNNER_TEMP/bin" gitleaks
+          download 'https://github.com/google/osv-scanner/[^ ]+' "$RUNNER_TEMP/bin/osv-scanner"
+          chmod +x "$RUNNER_TEMP/bin/osv-scanner"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - run: bun install --frozen-lockfile
+      - name: Check the tag, the versions and main
+        if: github.ref_type == 'tag'
+        env:
+          TAG: ${{ github.ref_name }}
+        run: bun scripts/verify-ref.mts "$TAG"
+      - name: Check that the changelog is up to date
+        if: github.ref_type == 'tag'
+        run: bun run changelog --check
+      - run: bun run check
+      - run: bun run build:engine
+      # Packed once. Every later step and the publish job use these files.
+      - run: bun scripts/pack-packages.mts "$RUNNER_TEMP/packed"
+      - run: bun run test:packed "$RUNNER_TEMP/packed"
+      - name: npm publish --dry-run
+        run: bun scripts/publish-dry-run.mts "$RUNNER_TEMP/packed"
+      - id: hashes
+        name: Record the SHA-256 of the tarballs
+        run: |
+          cd "$RUNNER_TEMP/packed"
+          for package in contracts report; do
+            sha=$(sha256sum theerakarnm-yant-"$package"-*.tgz | cut -d' ' -f1)
+            echo "$package-sha256=$sha" | tee -a "$GITHUB_OUTPUT"
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: packages
+          path: ${{ runner.temp }}/packed/*.tgz
+          if-no-files-found: error
+          # A repeated run of all jobs writes the same name again.
+          overwrite: true
+
+  publish:
+    needs: verify
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: release
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      # Only for the scripts. They need no install, so no code of a dependency runs in this job before the upload.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.22.2
+          registry-url: https://npm.pkg.github.com
+          scope: "@theerakarnm"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: packages
+          path: ${{ runner.temp }}/packed
+      # Compares the SHA-256, asks the registry about both packages, publishes what is missing and installs both.
+      - name: Publish the checked tarballs
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CONTRACTS_SHA256: ${{ needs.verify.outputs.contracts-sha256 }}
+          REPORT_SHA256: ${{ needs.verify.outputs.report-sha256 }}
+        run: node scripts/publish-packages.mts "$RUNNER_TEMP/packed"
