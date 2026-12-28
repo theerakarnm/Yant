@@ -4,6 +4,7 @@ import { chmod, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { ScannerAdapter } from "@yant/core";
+import { writeZip } from "../../../apps/cli/test/zip-writer.ts";
 import { auditDirectory } from "./audit-directory.ts";
 import { runCommand } from "./command.ts";
 import { resolveDataRoot } from "./data-root.ts";
@@ -439,6 +440,21 @@ describe("auditDirectory", () => {
     const { stages, findings } = await audit(await makeData());
     expect(stages[0]).toMatchObject({ status: "ok", dataPublishedAt: "2026-01-02T03:04:05Z" });
     expect(findings).toHaveLength(1);
+  });
+
+  test.each([
+    ["the budget of the job", { maxMinutes: 1 / 60_000_000 }],
+    ["its own limit", { maxMinutes: 5, maxExtractSeconds: 0.001 }],
+  ])("AC-4: unpacking stops at %s when that is shorter", async (_name, limits) => {
+    const zip = join(temp, "slow.zip");
+    await writeFile(zip, writeZip(Array.from({ length: 5000 }, (_, index) => ({ name: `${index}.ts` }))));
+    const options = { jobId: crypto.randomUUID(), tier: "basic", adapters: [], dataRoot: temp, log: () => {} } as const;
+    await expect(auditDirectory(zip, { ...options, ...limits })).rejects.toMatchObject({
+      code: "input_timeout",
+      message: "The files could not be unpacked within 0.001 seconds.",
+      limit: { name: "maxExtractSeconds", max: 0.001 },
+    });
+    expect(readdirSync(tmpdir())).toEqual([]);
   });
 
   test("a data root that does not exist fails the stage and not the audit", async () => {

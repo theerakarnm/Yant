@@ -1,12 +1,25 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join, relative } from "node:path";
+import { crc32, deflateRawSync } from "node:zlib";
 import { snapshot } from "../../../apps/cli/test/snapshot.ts";
-import { extraField, writeZip, type ZipEntry, type ZipOptions } from "../../../apps/cli/test/zip-writer.ts";
-import { RejectedInputError } from "./input-error.ts";
+import { extraField, u32, writeZip, type ZipEntry, type ZipOptions } from "../../../apps/cli/test/zip-writer.ts";
+import { type ExceededLimit, InputError, RejectedInputError } from "./input-error.ts";
 import { INTAKE_LIMITS } from "./limits.ts";
+import { writeNewFile } from "./source-copy.ts";
 import { type PrepareOptions, type PreparePorts, prepareWorkspace } from "./workspace.ts";
+import { isCaseSensitive } from "./zip.ts";
 
 const hostTemp = process.env.TMPDIR;
 let temp: string;
@@ -47,6 +60,414 @@ async function reject(path: string, options?: PrepareOptions, ports?: Partial<Pr
 type Code = RejectedInputError["code"];
 const ok: ZipEntry = { name: "ok.ts", content: "ok" };
 const LINK = 0o120777;
+
+/** Prepares an archive that has to be accepted, and says what is in the workspace. */
+async function accept(path: string, options?: PrepareOptions, ports?: Partial<PreparePorts>) {
+  const workspace = await prepareWorkspace(path, options, ports);
+  try {
+    const disk = Object.entries(snapshot(workspace.sourceRoot)).map(([name, content]) => {
+      const { mode } = lstatSync(name);
+      return [relative(workspace.sourceRoot, name), { content, mode: mode.toString(8) }] as const;
+    });
+    const { files, omittedFiles, coverageNote, contentHash, totalBytes } = workspace;
+    return { files, omittedFiles, coverageNote, contentHash, totalBytes, disk: Object.fromEntries(disk) };
+  } finally {
+    workspace.cleanUp();
+  }
+}
+
+/** The default port, which also keeps what it wrote. */
+function recordWrites() {
+  const written: { path: string; bytes: number }[] = [];
+  const writeFile: PreparePorts["writeFile"] = (path, content) => {
+    written.push({ path, bytes: content.length });
+    writeNewFile(path, content);
+  };
+  return { written, writeFile };
+}
+
+const text = (content: string) => Buffer.from(content).toString("base64");
+
+describe("a zip and a directory with the same files", () => {
+  const big = "x".repeat(2000);
+  const files: Record<string, string> = {
+    "a.ts": "a",
+    "web/b.ts": "b",
+    "web/ข้อมูล/ค.ts": "c",
+    "text.png": "not a picture",
+    "real.png": "\x89PNG\0",
+    "inner.zip": "PK\x03\x04\0",
+    "big.txt": big,
+    "web/yarn.lock": big,
+    ".git/config": "1",
+    "web/.git": "gitdir: elsewhere",
+    "node_modules/x/dist/index.js": "1",
+    "web/.next/a.js": "1",
+    "dist/real.png": "\0",
+    ".DS_Store": "1",
+    "web/.DS_Store": "2",
+    "__MACOSX/web/._b.ts": "3",
+  };
+  const link = { name: "web/link", content: "../a.ts", mode: LINK };
+  const entries = [...Object.entries(files).map(([name, content]) => ({ name, content })), link];
+  const wrap = (folder: string) =>
+    entries.map((entry) =>
+      /^(__MACOSX|\.DS_Store)/.test(entry.name) ? entry : { ...entry, name: folder + entry.name },
+    );
+
+  function makeDirectory(): string {
+    const dir = mkdtempSync(join(temp, "repo-"));
+    for (const [path, content] of Object.entries(files)) {
+      mkdirSync(dirname(join(dir, path)), { recursive: true });
+      writeFileSync(join(dir, path), content);
+    }
+    symlinkSync("../a.ts", join(dir, "web/link"));
+    return dir;
+  }
+
+  test.each<[string, Buffer]>([
+    ["as it is", writeZip(entries)],
+    ["in another order", writeZip(entries.toReversed())],
+    ["not compressed", writeZip(entries.map((entry) => ({ ...entry, method: 0 })))],
+    ["in a wrapper folder", writeZip(wrap("project-1.0/"))],
+    ["in a wrapper folder with an entry of its own", writeZip([{ name: "p/" }, ...wrap("p/"), { name: "other/" }])],
+    [
+      "with a comment and folder entries",
+      writeZip([{ name: "web/" }, ...entries, { name: "web/" }], { comment: "abc" }),
+    ],
+  ])("give the same workspace: %s", async (_name, zip) => {
+    const options = { maxFileBytes: 1024 };
+    const expected = await accept(makeDirectory(), options);
+    expect(expected.files).toEqual(["a.ts", "text.png", "web/b.ts", "web/ข้อมูล/ค.ts"]);
+    expect(expected.omittedFiles).toEqual(["big.txt", "inner.zip", "real.png", "web/link", "web/yarn.lock"]);
+    expect(expected.coverageNote).toBe(
+      "Not scanned: 2 binary; 2 over 1024 bytes; 1 links or special files; folders named .next, dist, node_modules.",
+    );
+    expect(await accept(save(zip), options)).toEqual(expected);
+  });
+
+  test("AC-7: nothing that is left out is ever written", async () => {
+    for (const input of [makeDirectory(), save(writeZip(entries)), save(writeZip(wrap("p/")))]) {
+      const { written, writeFile } = recordWrites();
+      const { disk, files: kept } = await accept(input, { maxFileBytes: 1024 }, { writeFile });
+      const paths = written.map(({ path }) => path.slice(path.indexOf("/scan/source/") + "/scan/source/".length));
+      expect(paths.sort()).toEqual([...kept]);
+      expect(Object.keys(disk).sort()).toEqual([...kept, "web", "web/ข้อมูล"].sort());
+    }
+  });
+
+  test("only one wrapper folder is removed, and never one that is not scanned", async () => {
+    const list = async (...names: string[]) => (await accept(zipOf(names.map((name) => ({ name }))))).files;
+    expect(await list("a/b/c.ts", "a/b/d.ts")).toEqual(["b/c.ts", "b/d.ts"]);
+    expect(await list("a/b.ts", "c/d.ts")).toEqual(["a/b.ts", "c/d.ts"]);
+    expect(await list("a/b.ts", "c.ts")).toEqual(["a/b.ts", "c.ts"]);
+    expect(await list("a/b.ts", "a/dist/c.ts")).toEqual(["b.ts"]);
+    expect((await reject(zipOf([{ name: "dist/a.ts" }, { name: "dist/b.ts" }]))).code).toBe("input_no_files");
+  });
+
+  test("a link at the top keeps the folder beside it", async () => {
+    const zip = zipOf([{ name: "a/b.ts" }, { name: "link", mode: LINK }]);
+    expect((await accept(zip)).files).toEqual(["a/b.ts"]);
+  });
+});
+
+describe("a valid zip", () => {
+  const unicodePath = (name: string, other: string) =>
+    extraField(0x7075, Buffer.from([1]), u32(crc32(name)), Buffer.from(other));
+
+  test.each<[string, ZipEntry, string]>([
+    ["with a data descriptor", { ...ok, descriptor: true }, "ok.ts"],
+    ["with a stored file and a data descriptor", { ...ok, descriptor: true, method: 0 }, "ok.ts"],
+    ["with zip64 sizes", { ...ok, zip64: true }, "ok.ts"],
+    ["with a Thai name without the UTF-8 flag", { ...ok, name: "ข้อมูล.ts" }, "ข้อมูล.ts"],
+    ["with a Thai name and the UTF-8 flag", { ...ok, name: "ข้อมูล.ts", flags: 0x800 }, "ข้อมูล.ts"],
+    [
+      "with a CP437 name, also with the UTF-8 flag",
+      { ...ok, name: Buffer.from("caf\x82.ts", "latin1"), flags: 0x800 },
+      "café.ts",
+    ],
+    ["with a BOM in a name", { ...ok, name: "\ufeffok.ts" }, "\ufeffok.ts"],
+    [
+      "with a Unicode path field that says something else",
+      { ...ok, central: { extra: unicodePath("ok.ts", "../x") } },
+      "ok.ts",
+    ],
+    ["with characters that look like dots and slashes", { ...ok, name: "\u2024\u2024\u2215x" }, "\u2024\u2024\u2215x"],
+    ["with control characters in a name", { ...ok, name: "a\n\x1b[31m\u202e.ts" }, "a\n\x1b[31m\u202e.ts"],
+    ["with dots and slashes to spare", { ...ok, name: "././/ok.ts" }, "ok.ts"],
+    ["with a name that has dots", { ...ok, name: "..ok...ts" }, "..ok...ts"],
+    ["with DOS attributes", { ...ok, mode: 0, madeBy: 0 }, "ok.ts"],
+  ])("%s is unpacked", async (_name, entry, path) => {
+    const { files, disk } = await accept(zipOf([entry]));
+    expect(files).toEqual([path]);
+    expect(Object.values(disk)).toEqual([{ content: text("ok"), mode: "100600" }]);
+  });
+
+  test.each<[string, ZipOptions]>([
+    ["a comment", { comment: "0123456789abcdef0123456789abcdef01234567" }],
+    ["the longest comment", { comment: "x".repeat(65_535) }],
+    ["zip64 records", { zip64: true }],
+    [
+      "zip64 records, a comment and real values in both places",
+      { zip64: true, comment: "x", end: { entries: 2, entriesOnDisk: 2 } },
+    ],
+  ])("AC-6: %s at the end is no problem", async (_name, options) => {
+    const { files } = await accept(zipOf([ok, { name: "b.ts", zip64: true }], options));
+    expect(files).toEqual(["b.ts", "ok.ts"]);
+  });
+
+  test("with empty files and folders is unpacked, but the folders are not created", async () => {
+    const empty: ZipEntry = { name: "empty.ts", data: Buffer.alloc(0) };
+    const zip = zipOf([ok, empty, { name: "b.ts" }, { name: "stored.ts", method: 0 }, { name: "folder/" }]);
+    expect(Object.keys((await accept(zip)).disk).sort()).toEqual(["b.ts", "empty.ts", "ok.ts", "stored.ts"]);
+  });
+
+  test("at the limits is unpacked", async () => {
+    const depth = [...Array(63).fill("d"), "a.ts"].join("/");
+    const long = `${"x".repeat(255)}/${"y".repeat(255)}/${"z".repeat(255)}/${"w".repeat(32)}`;
+    expect((await accept(zipOf([ok, { name: depth }, { name: long }]))).files).toEqual([depth, "ok.ts", long]);
+    const limits = { maxFiles: 2, maxTotalBytes: 4, maxFileBytes: 2, maxEntries: 3, maxPathBytes: 5, maxPathDepth: 1 };
+    const zip = writeZip([ok, { name: "b.ts", content: "bb" }, { name: "c/" }]);
+    expect((await accept(save(zip), { ...limits, maxArchiveBytes: zip.length })).totalBytes).toBe(4);
+  });
+
+  test("may have long names in folders that are not scanned, and in the wrapper folder", async () => {
+    const long = "x".repeat(300);
+    const deep = `node_modules/${"d/".repeat(100)}a.js`;
+    expect((await accept(zipOf([ok, { name: `dist/${long}` }, { name: deep }]))).files).toEqual(["ok.ts"]);
+    expect((await accept(zipOf([{ name: `${long}/a.ts` }]), { maxPathBytes: 5 })).files).toEqual(["a.ts"]);
+  });
+});
+
+test("AC-3: only regular private files are written, and links and special files are named", async () => {
+  const special = { link: LINK, "a/char": 0o020644, "a/block": 0o060644, "a/pipe": 0o010644, "a/socket": 0o140755 };
+  const entries: ZipEntry[] = [
+    ...Object.entries(special).map(([name, mode]) => ({ name, mode, content: "/etc/passwd" })),
+    { name: "a/dos-link", mode: LINK, content: "/etc/passwd", madeBy: 0 },
+    { name: "a/setuid", mode: 0o104755, content: "s" },
+    {
+      name: "a/all",
+      mode: 0o107777,
+      content: "s",
+      central: { extra: extraField(0x000d, Buffer.alloc(12), Buffer.from("/etc/passwd")) },
+    },
+    { name: "a/folder", mode: 0o040777 },
+  ];
+  const { files, omittedFiles, coverageNote, disk } = await accept(zipOf([ok, ...entries]));
+  expect(files).toEqual(["a/all", "a/setuid", "ok.ts"]);
+  expect(omittedFiles).toEqual(["a/block", "a/char", "a/dos-link", "a/pipe", "a/socket", "link"]);
+  expect(coverageNote).toBe("Not scanned: 6 links or special files.");
+  expect(disk).toEqual({
+    a: { content: "folder", mode: "40700" },
+    "a/all": { content: text("s"), mode: "100600" },
+    "a/setuid": { content: text("s"), mode: "100600" },
+    "ok.ts": { content: text("ok"), mode: "100600" },
+  });
+});
+
+describe("a zip bomb", () => {
+  const zeros = Buffer.alloc(1024 * 1024);
+
+  test("AC-4: a large file that says so is skipped", async () => {
+    const { files, omittedFiles, coverageNote } = await accept(zipOf([ok, { name: "bomb.txt", content: zeros }]), {
+      maxFileBytes: 1024,
+    });
+    expect({ files, omittedFiles }).toEqual({ files: ["ok.ts"], omittedFiles: ["bomb.txt"] });
+    expect(coverageNote).toBe("Not scanned: 1 over 1024 bytes.");
+  });
+
+  test("AC-4: many files stop at the total size", async () => {
+    const { written, writeFile } = recordWrites();
+    const entries = Array.from({ length: 10 }, (_, index) => ({ name: `${index}.txt`, content: zeros }));
+    const error = await reject(zipOf(entries), { maxTotalBytes: 3.5 * zeros.length }, { writeFile });
+    expect(error).toMatchObject({ code: "input_too_large", limit: { name: "maxTotalBytes" } });
+    expect(written.map(({ bytes }) => bytes)).toEqual([zeros.length, zeros.length, zeros.length]);
+  });
+
+  test("AC-4: a large file that claims to be small is stopped, and nothing of it is written", async () => {
+    const { written, writeFile } = recordWrites();
+    let calls = 0;
+    const now = () => ++calls;
+    const lie = { size: 10 };
+    const zip = zipOf([{ name: "a.txt", content: zeros, local: lie, central: lie }]);
+    expect((await reject(zip, {}, { writeFile, now })).code).toBe("zip_inconsistent");
+    expect(written).toEqual([]);
+    expect(calls).toBe(6); // The clock is read once for each chunk, and this is the first one.
+  });
+
+  test("AC-4: files that share data are rejected before anything is unpacked", async () => {
+    const { written, writeFile } = recordWrites();
+    expect((await reject(zipOf(nested), {}, { writeFile })).code).toBe("zip_inconsistent");
+    expect(written).toEqual([]);
+  });
+
+  test("AC-4: an archive in the archive is skipped and never opened", async () => {
+    const inner = writeZip([{ name: "../../x", content: zeros }]);
+    const { files, coverageNote } = await accept(zipOf([ok, { name: "inner.zip", content: inner }]));
+    expect(files).toEqual(["ok.ts"]);
+    expect(coverageNote).toBe("Not scanned: 1 binary.");
+  });
+
+  test.each([
+    ["before a file", Buffer.alloc(0), 3, 5],
+    ["in the middle of a file", zeros, 6, 8],
+  ])("AC-4: a slow archive runs out of time %s", async (_name, content, maxExtractSeconds, expectedCalls) => {
+    const { written, writeFile } = recordWrites();
+    let calls = 0;
+    const now = () => ++calls * 1000;
+    const zip = zipOf([{ name: "a.txt", content, method: 0 }]);
+    const error = await reject(zip, { maxExtractSeconds }, { now, writeFile });
+    expect(error).toMatchObject({
+      code: "input_timeout",
+      limit: { name: "maxExtractSeconds", max: maxExtractSeconds },
+    });
+    expect(calls).toBe(expectedCalls);
+    expect(written).toEqual([]);
+  });
+
+  test("AC-4: memory does not grow with the size of a bomb", async () => {
+    const script = join(temp, "prepare.ts");
+    writeFileSync(
+      script,
+      `import { prepareWorkspace } from ${JSON.stringify(join(import.meta.dir, "workspace.ts"))};
+       const limits = { maxTotalBytes: 200 * 1024 * 1024 };
+       const outcome = await prepareWorkspace(process.argv[2], limits).then((it) => (it.cleanUp(), "ok"), (error) => error.code);
+       console.log(outcome);`,
+    );
+    const measure = async (path: string) => {
+      const child = Bun.spawn([process.execPath, script, path], { stdout: "pipe", stderr: "inherit" });
+      const outcome = (await new Response(child.stdout).text()).trim();
+      await child.exited;
+      return { outcome, bytes: child.resourceUsage()?.maxRSS ?? Number.NaN };
+    };
+    const small = { size: 10 };
+    const large = Buffer.alloc(200 * 1024 * 1024);
+    const full = Buffer.alloc(5 * 1024 * 1024);
+    const bombs: [string, string][] = [
+      ["zip_inconsistent", zipOf([{ name: "a.txt", content: large, local: small, central: small }])],
+      ["input_no_files", zipOf([{ name: "a.txt", content: large }])],
+      ["input_too_large", zipOf(Array.from({ length: 41 }, (_, index) => ({ name: `${index}.txt`, content: full })))],
+    ];
+    const clean = await measure(zipOf([ok]));
+    expect(clean.outcome).toBe("ok");
+    for (const [code, path] of bombs) {
+      const { outcome, bytes } = await measure(path);
+      expect(outcome).toBe(code);
+      expect(bytes - clean.bytes, code).toBeLessThan(150 * 1024 * 1024);
+    }
+  }, 60_000);
+});
+
+describe("content that does not fit its headers", () => {
+  const long = "ok".repeat(500);
+  const both = (header: ZipEntry["local"]) => ({ local: header, central: header });
+  test.each<[string, ZipEntry]>([
+    ["a wrong CRC", { ...ok, ...both({ crc: 1 }) }],
+    ["a wrong CRC behind a data descriptor", { ...ok, descriptor: true, central: { crc: 1 } }],
+    ["data that is not deflate", { ...ok, data: Buffer.from([0xff, 0xff, 0xff]) }],
+    ["deflate that stops too early", { ...ok, content: long, data: deflateRawSync(long).subarray(0, -3) }],
+  ])("AC-6: %s is damage", async (_name, entry) => {
+    expect((await reject(zipOf([entry]))).code).toBe("zip_corrupt");
+  });
+
+  test.each<[string, ZipEntry]>([
+    ["one byte too many", { ...ok, ...both({ size: 1 }) }],
+    ["one byte too few", { ...ok, ...both({ size: 3 }) }],
+    ["a stored file with one byte too many", { ...ok, method: 0, ...both({ size: 1 }) }],
+    ["a stored file with one byte too few", { ...ok, method: 0, ...both({ size: 3 }) }],
+    ["a file that claims to be empty", { ...ok, ...both({ size: 0 }) }],
+    ["a file without data that claims to have some", { ...ok, data: Buffer.alloc(0) }],
+    ["a byte too many in front of a NUL", { name: "a.png", content: "ab\0", ...both({ size: 1 }) }],
+  ])("AC-21: %s", async (_name, entry) => {
+    expect((await reject(zipOf([entry]))).code).toBe("zip_inconsistent");
+  });
+
+  test("a binary file is recognised by a NUL in its first 8000 bytes and not read any further", async () => {
+    const png = (at: number, patch: Partial<ZipEntry> = {}) => {
+      const content = Buffer.alloc(100_000, "x");
+      content[at] = 0;
+      return { name: `${at}.png`, content, ...patch };
+    };
+    const { files, omittedFiles } = await accept(zipOf([ok, png(0), png(7999, both({ crc: 1 })), png(8000)]));
+    expect({ files, omittedFiles }).toEqual({ files: ["8000.png", "ok.ts"], omittedFiles: ["0.png", "7999.png"] });
+  });
+});
+
+describe("a disk that cannot hold every name", () => {
+  const spellings = [
+    [{ name: "A.ts" }, { name: "a.ts" }],
+    [{ name: "Src/a.ts" }, { name: "src/b.ts" }, { name: "x" }],
+  ];
+
+  test("AC-5: names that differ in case are both kept, or rejected, like the disk does it", async () => {
+    for (const entries of spellings) {
+      const zip = zipOf(entries);
+      if (isCaseSensitive(temp)) expect((await accept(zip)).files).toEqual(entries.map(({ name }) => name));
+      else expect((await reject(zip)).code).toBe("zip_case_collision");
+    }
+  });
+
+  test("AC-5: a disk that keeps case gets both files", async () => {
+    const written: string[] = [];
+    const ports = { isCaseSensitive: () => true, writeFile: (path: string) => void written.push(path.slice(-4)) };
+    const workspace = await prepareWorkspace(zipOf(spellings[0] ?? []), {}, ports);
+    workspace.cleanUp();
+    expect(workspace.files).toEqual(["A.ts", "a.ts"]);
+    expect(written).toEqual(["A.ts", "a.ts"]);
+  });
+
+  test("AC-5: a wrong answer about the disk still never replaces a file", async () => {
+    for (const entries of spellings) {
+      const outcome = await prepareWorkspace(zipOf(entries), {}, { isCaseSensitive: () => true }).then(
+        (workspace) => {
+          workspace.cleanUp();
+          return "both kept";
+        },
+        (error) => error.code,
+      );
+      expect(outcome).toBe(isCaseSensitive(temp) ? "both kept" : "zip_case_collision");
+    }
+  });
+
+  test.each<[string, Code, ExceededLimit | undefined]>([
+    ["EEXIST", "zip_case_collision", undefined],
+    ["ENAMETOOLONG", "zip_path_too_long", { name: "maxPathBytes", max: 800 }],
+  ])("AC-20: a write that fails with %s is a rejection without the name", async (code, expected, limit) => {
+    const writeFile = (path: string) => {
+      throw Object.assign(new Error(`${code}: open '${path}'`), { code, path });
+    };
+    const error = await reject(zipOf([{ name: "marker.ts" }]), {}, { writeFile });
+    expect({ code: error.code, limit: error.limit }).toEqual({ code: expected, limit });
+    expect(Bun.inspect(error)).not.toContain("marker");
+  });
+
+  test("the probe leaves nothing behind", () => {
+    const folder = mkdtempSync(join(temp, "probe-"));
+    expect(isCaseSensitive(folder)).toBe(!existsSync(folder.toUpperCase()));
+    expect(readdirSync(folder)).toEqual([]);
+  });
+});
+
+test("the archive is only read, also through a link, and other kinds of input are not", async () => {
+  const path = zipOf([ok]);
+  chmodSync(path, 0o400);
+  const link = join(temp, "link.zip");
+  symlinkSync(path, link);
+  const before = snapshot(temp);
+  expect((await accept(link)).files).toEqual(["ok.ts"]);
+  expect(snapshot(temp)).toEqual(before);
+
+  const pipe = join(temp, "pipe");
+  expect(Bun.spawnSync(["mkfifo", pipe]).exitCode).toBe(0); // Opening it would hang.
+  chmodSync(path, 0o000);
+  for (const input of [pipe, path, join(temp, "missing")]) {
+    const error = await prepareWorkspace(input).catch((reason) => reason);
+    expect(error).toBeInstanceOf(InputError);
+    expect(error).not.toBeInstanceOf(RejectedInputError);
+  }
+  chmodSync(path, 0o600);
+  rmSync(pipe);
+});
 
 describe("names in a zip", () => {
   const unsafe: [string, string | Uint8Array][] = [
@@ -112,7 +533,9 @@ describe("names in a zip", () => {
     ["the Kelvin sign", "\u212a", "k"],
   ])("AC-5: %s that differ in case are rejected where the disk ignores case", async (_name, first, second) => {
     const zip = zipOf([ok, { name: first }, { name: second }]);
-    expect((await reject(zip, {}, { isCaseSensitive: () => false })).code).toBe("zip_case_collision");
+    const { written, writeFile } = recordWrites();
+    expect((await reject(zip, {}, { isCaseSensitive: () => false, writeFile })).code).toBe("zip_case_collision");
+    expect(written).toEqual([]);
   });
 });
 

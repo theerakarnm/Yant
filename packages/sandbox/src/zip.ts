@@ -5,6 +5,7 @@ import { ArchiveReader } from "./archive-reader.ts";
 import { InputError, RejectedInputError } from "./input-error.ts";
 import type { IntakeLimits } from "./limits.ts";
 import type { SourceCopy } from "./source-copy.ts";
+import { readContent } from "./zip-content.ts";
 import { type Checkpoint, checkLocalHeaders, listFiles } from "./zip-directory.ts";
 import { readArchiveEnd } from "./zip-end.ts";
 
@@ -33,8 +34,14 @@ export async function unpackZip(
     const checkpoint = startDeadline(limits.maxExtractSeconds, now);
     const end = readArchiveEnd(archive, limits);
     const listed = await listFiles(archive, end, limits, isCaseSensitive(probeFolder), copy, checkpoint);
-    await checkLocalHeaders(archive, end, listed, checkpoint);
-    throw new InputError("a zip file is checked but not unpacked yet");
+    const checked = await checkLocalHeaders(archive, end, listed, checkpoint);
+    const buffer = Buffer.allocUnsafeSlow(limits.maxFileBytes);
+    for (const entry of checked) {
+      await checkpoint();
+      const content = await readContent(archive, entry, buffer, checkpoint);
+      if (content === undefined) copy.skip("binary", entry.path);
+      else copy.add(entry.path, content);
+    }
   } finally {
     closeSync(file);
   }
