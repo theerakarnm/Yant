@@ -51,7 +51,7 @@ export interface ZipOptions {
   zip64?: boolean | (Partial<Record<keyof EndFields, number | bigint>> & Zip64Extra);
 }
 interface Zip64Extra {
-  recordSize?: number;
+  recordSize?: number | bigint;
   recordOffset?: number | bigint;
   locatorDisk?: number;
   /** Bytes between the zip64 record and its locator. */

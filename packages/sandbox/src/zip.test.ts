@@ -665,6 +665,64 @@ describe("an archive that contradicts itself", () => {
   });
 });
 
+describe("an end record that does not fit the central directory", () => {
+  const hidden: ZipEntry = { name: "hidden.ts", content: "hidden" };
+  const one = { entries: 1, entriesOnDisk: 1 };
+  /** What an end record would look like to a reader that stops after the counted entries. */
+  const fakeEnd = Buffer.concat([Buffer.from([0x50, 0x4b, 0x05, 0x06]), Buffer.alloc(18)]);
+  const recordBytes = 46 + "ok.ts".length;
+
+  test.each<[string, Uint8Array]>([
+    ["fewer entries than there are", writeZip([ok, hidden], { end: one })],
+    [
+      "fewer entries, and a size that fits them",
+      writeZip([ok, hidden], { end: { ...one, directorySize: recordBytes } }),
+    ],
+    ["fewer entries, with a fake end behind them", writeZip([{ ...ok, afterRecord: fakeEnd }, hidden], { end: one })],
+    [
+      "fewer entries, with a fake end and a size that fits them",
+      writeZip([{ ...ok, afterRecord: fakeEnd }, hidden], { end: { ...one, directorySize: recordBytes } }),
+    ],
+    ["no entries although there are some", writeZip([ok], { end: { entries: 0, entriesOnDisk: 0 } })],
+    ["fewer entries on the disk than in total", writeZip([ok, hidden], { end: { entriesOnDisk: 1 } })],
+    ["bytes between the directory and the end", writeZip([{ ...ok, afterRecord: Buffer.from("x") }])],
+    ["a directory size that is too small", writeZip([ok], { end: { directorySize: recordBytes - 1 } })],
+    ["a directory that starts too early", writeZip([ok], { end: { directoryStart: 0 } })],
+    ["fewer entries in zip64", writeZip([ok, hidden], { zip64: one })],
+    ["fewer entries in zip64, with a fake end", writeZip([{ ...ok, afterRecord: fakeEnd }, hidden], { zip64: one })],
+    ["fewer entries on the disk in zip64", writeZip([ok, hidden], { zip64: { entriesOnDisk: 1 } })],
+    ["another number of entries outside zip64", writeZip([ok, hidden], { zip64: true, end: { entries: 1 } })],
+    ["another number on the disk outside zip64", writeZip([ok, hidden], { zip64: true, end: { entriesOnDisk: 1 } })],
+    ["another directory size outside zip64", writeZip([ok], { zip64: true, end: { directorySize: 1 } })],
+    ["another directory start outside zip64", writeZip([ok], { zip64: true, end: { directoryStart: 1 } })],
+    ["another disk outside zip64", writeZip([ok], { zip64: true, end: { disk: 1 } })],
+    ["another directory disk outside zip64", writeZip([ok], { zip64: true, end: { directoryDisk: 1 } })],
+    ["bytes between the zip64 record and its locator", writeZip([ok], { zip64: { gap: Buffer.from("gap") } })],
+    ["a zip64 record that claims to be longer", writeZip([ok], { zip64: { recordSize: 45 } })],
+    ["a zip64 record of 2^63 bytes", writeZip([ok], { zip64: { recordSize: 2n ** 63n } })],
+  ])("AC-21: %s", async (_name, bytes) => {
+    const { written, writeFile } = recordWrites();
+    expect((await reject(save(bytes), {}, { writeFile })).code).toBe("zip_inconsistent");
+    expect(written).toEqual([]);
+  });
+
+  test("more entries than there are is damage", async () => {
+    expect((await reject(zipOf([ok], { end: { entries: 2, entriesOnDisk: 2 } }))).code).toBe("zip_corrupt");
+  });
+
+  test("a zip64 record with extra data that it declares is valid", async () => {
+    const zip = zipOf([ok], { zip64: { gap: Buffer.from("extra"), recordSize: 49 } });
+    expect((await accept(zip)).files).toEqual(["ok.ts"]);
+  });
+
+  test("a problem in an entry comes before the entries that are not counted", async () => {
+    const zip = zipOf([{ name: "../x" }, ok, hidden], {
+      end: { entries: 2, entriesOnDisk: 2 },
+    });
+    expect((await reject(zip)).code).toBe("zip_unsafe_path");
+  });
+});
+
 describe("an archive with several problems", () => {
   const unsafe: ZipEntry = { name: "../x" };
   const locked: ZipEntry = { name: "locked.ts", flags: 0x1 };
