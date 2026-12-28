@@ -20,10 +20,15 @@ The rules about changes on this page apply from release v0.1.0.
 The Zod schemas are the source, and the JSON Schema files are generated from them.
 `JobOutputV1` is a result or a failure, and the field `kind` tells which one.
 Use it to read the file at `outputKey`.
+On this page, "what the engine returns" means every contract except the manifest.
 
 "Ignored" and "rejected" hold at every level, also in nested objects.
-Zod drops an unknown field when it parses a payload, and the JSON Schema accepts it.
-The manifest is strict so that a credential in it is noticed.
+Where unknown fields are ignored, Zod drops them when it parses a payload, and the JSON Schema accepts them.
+Store the raw JSON, because saving what Zod parsed loses every field that is newer than your schema.
+
+The manifest is strict so that an extra field, for example one with a credential, is rejected.
+It catches extra fields only.
+A credential in a known field such as `projectLabel` is not detected, and the label is copied into the result.
 
 ## What may change
 
@@ -32,16 +37,19 @@ The manifest is strict so that a credential in it is noticed.
 - Take a field away, or give it another name.
 - Change whether a field has to be present, in either direction.
 - Change the type, the unit or the meaning of a field.
-- Make a rule of a payload stricter or looser in a way that an existing reader or a stored payload does not survive.
+- Make a rule for what the engine returns looser, because existing readers reject the new values.
+- Make a rule for what the engine returns stricter, because stored payloads fail.
+- Make a rule of the manifest stricter, because existing hosts fail.
 - Add a value to a closed enum, or a variant to a union.
+- Remove a value of an enum, a variant of a union, or a value of `stage` in the manifest.
 - Change one of the [conventions](#conventions).
 
 **Additive changes** stay in v1:
 
-- Another optional field.
+- Another optional field in what the engine returns.
 - One more value for an open string, such as a failure code.
 - A new optional field in the manifest, or a new value of its `stage`.
-- A new contract.
+- A new contract, unless it is a new variant of `JobOutputV1`.
 
 **An older runner rejects a newer manifest.**
 A new manifest field is additive for a host that does not send it.
@@ -50,14 +58,15 @@ The same happens with a new `stage`.
 So send only what the version of your runner knows.
 
 **An older reader rejects a new enum value.**
-A reader ignores a field it does not know, but not a new value of a closed enum or a new variant of a union.
+A reader of what the engine returns ignores a field it does not know, but not a new value of a closed enum or a new variant of a union.
 That is why both need v2.
 
 **How v2 would arrive:**
 
 - Its schemas go into files of their own next to the v1 files, and its payloads have `schemaVersion: 2`.
-- A reader sees in `schemaVersion` which version the engine wrote.
+- A host reads `schemaVersion` from the raw JSON before it picks a schema, because a v1 schema rejects a v2 payload.
 - After v2 appears, `@yant/contracts` keeps exporting the v1 schemas for one minor release or longer.
+  This alone does not promise that a newer runner accepts v1 manifests or writes v1 outputs.
 
 ## Enums and open strings
 
@@ -96,6 +105,9 @@ No result has `fix`, `asvs` or `codeEvidence` yet.
   Do not read anything out of its text.
 - **Text for people** names its language at the end, as in `titleTh`.
   Thai is always there, and another language would be a new optional field.
+  Two fields have no such ending: the `message` of a failure, which is English, and `coverageNote`.
+  A `coverageNote` is English too, except the one about an ecosystem that no scanner checks, which is Thai today.
+  Do not match on the wording of any text for people; use codes and ids such as `code`, `stage` and `ruleId`.
 
 ## Versions in a result
 
@@ -109,6 +121,7 @@ No result has `fix`, `asvs` or `codeEvidence` yet.
 
 Compare fingerprints of two results only when `fingerprintVersion` is equal.
 Compare scores and lights only when `scoringVersion` is equal.
+An equal `scoringVersion` is needed but not enough, because the tools, their databases and the limits can differ too.
 
 ## What the schemas do not check
 
@@ -205,9 +218,9 @@ A host that needs a hard limit has to stop the container itself.
 
 **Memory.**
 An archive with long names needs more memory.
-In a review on Linux arm64, in a container with 512 MB, a zip of 3.1 MB with long names reached 209 MB and one of 92 MB reached 434 MB.
+On Linux arm64, in a container with 512 MB, a zip of 3.1 MB with long names reached 209 MB and one of 92 MB reached 434 MB.
 Both were rejected with their code.
-This is one measurement and not a guarantee.
+This is a measurement and not a guarantee.
 
 ## Read the outcome
 
@@ -221,6 +234,18 @@ This is one measurement and not a guarantee.
 The runner writes the file in one step, so a reader never sees half of it.
 With exit code 2 an older file at `outputKey` stays as it was.
 Use a new `outputKey` for every job, or compare the `jobId`.
+
+### Show `score.complete` and the notes next to the score
+
+`score.complete` is `true` when every scanner that applies ended with `ok` and no dependency ecosystem went unchecked.
+It does not mean that every file was scanned.
+A stage can be `ok` and still have left out files, such as links, files above the size limit and binary files.
+Its `coverageNote` then says so.
+
+A score can be high although the scan is not complete, because a tool that did not run finds nothing.
+Always show `score.complete` and the `coverageNote` texts next to the score, also when `score.complete` is `true`.
+The simple report has no `coverageNote`, so show the numbers in its `scope.gaps` there.
+Never show a `light` of `null` as green.
 
 ### Failure codes
 
@@ -266,8 +291,9 @@ Its paths then start inside that folder, and its `contentHash` equals a scan of 
 **Content that is not listed.**
 The engine reads the files that the central directory of the archive lists.
 The checks reject the contradictions that are described on this page, and they are no proof that an archive hides nothing.
-For example, data between two files that the central directory does not list is neither scanned nor reported.
-The result of such an archive can still say `complete: true`.
+Data that the archive does not list is not scanned and may not be reported.
+`score.complete` covers only the files that the archive lists.
+A host that unpacks the same archive itself should use a tool that reads the central directory, so that both work from the same list of files.
 
 **Links** are left out and counted in `coverageNote`, as in a directory.
 
@@ -277,11 +303,6 @@ The result of such an archive can still say `complete: true`.
 Files that were left out do not change it, for example a lockfile above the size limit or one that is a link.
 Two inputs can therefore have the same hash and different gaps.
 The tools, their databases and the limits of the job change a result too.
-
-### Show `complete` next to the score
-
-A score can be high although the scan is not complete, because a tool that did not run finds nothing.
-Always show `complete` next to the score, and never show a `light` of `null` as green.
 
 ## Render a report
 

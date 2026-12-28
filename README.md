@@ -55,7 +55,8 @@ The result is an `AuditResult`; its JSON Schema is in [`packages/contracts/schem
 - `stages`: which scanner ran, what it could not check (`coverageNote`) and how old its database is (`dataPublishedAt`).
 - `score.categories`: 0 to 100, or `null` when nothing checked that category.
 - `score.overall`: the lowest of these scores.
-- `score.complete`: whether everything that applies was checked, so read it together with the score.
+- `score.complete`: whether every scanner that applies ended `ok` and no dependency ecosystem went unchecked.
+  Files can still be left out, so read it together with the score and every `coverageNote`.
 - `score.light`: `red`, `amber`, `green`, or `null` when the scan was not complete enough to say.
 
 The scoring weights are not calibrated yet.

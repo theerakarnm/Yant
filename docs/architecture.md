@@ -225,7 +225,7 @@ The limits of the dependency scan are in [`design/engine.md`](design/engine.md#k
 
 - gitleaks 8.30.1 skips some files by name, for example lock files, `*.svg` and names that contain `.br`. The stage then says how many bytes were skipped, but not which files.
 - gitleaks 8.30.1 has no rule for the newer Supabase secret keys or for passwords inside database URLs.
-- Data in a zip that its central directory does not list is neither scanned nor reported.
+- Data in a zip that its central directory does not list is not scanned and may not be reported, and `complete` covers only listed files.
 - Files in UTF-16 are copied, but gitleaks does not match secrets in them.
 - When the first of two identical lines is fixed, the second one takes over its fingerprint.
 - The amd64 image does not run under QEMU on Apple silicon, because Bun crashes there. Use Rosetta or an amd64 machine.
