@@ -22,10 +22,15 @@ export async function resolveKeys(store: string, inputKey: string, outputKey: st
   const folder = await realExistingFolder(dirname(wanted));
   if (!isInside(root, folder.real) && folder.real !== root) throw new InputError("outputKey points outside the store");
   const output = join(folder.real, relative(folder.path, wanted));
-  if (output === root || output === input || isInside(input, output)) {
+  // Undefined when there is no file yet, which is the normal case. A link is not followed, because it gets replaced.
+  const existing = await lstat(output).catch(() => undefined);
+  const source = await lstat(input);
+  // The names of one file can differ in case, and the result would then replace the input.
+  const isInput = existing?.dev === source.dev && existing.ino === source.ino;
+  if (output === root || isInput || isInside(input, output)) {
     throw new InputError("outputKey must be a file outside the input");
   }
-  if ((await lstat(output).catch(() => undefined))?.isDirectory()) throw new InputError("outputKey is a directory");
+  if (existing?.isDirectory()) throw new InputError("outputKey is a directory");
   return { input, output };
 }
 
