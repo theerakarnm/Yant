@@ -895,6 +895,38 @@ describe("fingerprint", () => {
   });
 });
 
+// Characterization: the values were captured before the versions existed. When this test fails, the same code now gets
+// another fingerprint or score, so FINGERPRINT_VERSION or SCORING_VERSION has to go up together with the new values.
+test("AC-26: fixed samples keep their fingerprints and scores", async () => {
+  const files = { "src/a.ts": 'const id = "one";\nconst id = "two";', "src/ข้อมูล.ts": "\nkey: value", "yarn.lock": "" };
+  const secrets: Hit[] = [
+    { path: "src/a.ts", at: [1, 1, 1, 9] },
+    { path: "src/a.ts", at: [2, 1, 2, 9] },
+    { rule: "rule-b", path: "src/ข้อมูล.ts", at: [2, 1, 2, 9] },
+    { rule: "rule-c", path: "yarn.lock" },
+  ];
+  const packages: Hit[] = [
+    { rule: "adv-1", path: "yarn.lock", identity: "npm:a@1" },
+    { rule: "adv-2", path: "yarn.lock", identity: "npm:b@2" },
+  ];
+  const { ports } = setup({ "tool-a": [report(sarif(...secrets))], "tool-b": [report(sarif(...packages))] }, files);
+  const adapters = [
+    adapter("tool-a", {}, { confidence: "medium" }),
+    adapter("tool-b", { category: "quality", ecosystems: ["npm"] }, { category: "quality", severity: "low" }),
+  ];
+  const { findings, score } = await runAudit(request, adapters, ports);
+  expect(findings.map((finding) => finding.fingerprint)).toEqual([
+    "879f3f2ed26a518c4c315f128cf81bdb3c35225655705fb306a98d3e1674e20e",
+    "8baba61d171360b810f33675d210b915a4822a4b8e3c2232d7c592b255eac00b",
+    "3ead60225577024d5d911f3a8c7350ae677a8f3c3db30d7092490f3e191a1ba5",
+    "f254e4ea42eaef87afa642315c31dd62925e98eda2848d02ca32ee6584b8ba51",
+    "299726522fcd53876d88b7222ddc12b234fa73e4102ab2e1c98fd7f9906974b8",
+    "2e453547c8dc4d112c022ddfea133deadb9249d3dc38cfc135a330c4c8144f2b",
+  ]);
+  expect(score.categories).toEqual({ security: 52, performance: null, quality: 94, readiness: null });
+  expect(score.light).toBe("amber");
+});
+
 describe("dependency files", () => {
   const audit = async (
     files: Record<string, string>,
