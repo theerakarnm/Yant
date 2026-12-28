@@ -8,6 +8,6 @@
     // Without this mapping one `import ... from "bun"` would load the Bun and Node types for the whole program.
     "paths": { "bun": ["./tsconfig.no-bun.d.ts"] }
   },
-  "include": ["packages/contracts/src", "packages/core/src", "packages/scanners/*/src"],
+  "include": ["packages/contracts/src", "packages/core/src", "packages/report/src", "packages/scanners/*/src"],
   "exclude": ["**/*.test.ts", "**/node_modules", "**/dist"]
 }
