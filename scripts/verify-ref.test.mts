@@ -123,6 +123,20 @@ describe("a repository", () => {
     ).toThrow("no such tag");
   });
 
+  // git sets GIT_DIR for a hook and for "git rebase --exec".
+  test("reads the given repository when GIT_DIR of the caller names another one", () => {
+    const copy = clone(tagMain);
+    const other = clone(() => {});
+    const before = process.env.GIT_DIR;
+    process.env.GIT_DIR = join(other, ".git");
+    try {
+      expect(() => verifyRef(copy, "v0.1.0", "0.1.0")).not.toThrow();
+    } finally {
+      if (before === undefined) delete process.env.GIT_DIR;
+      else process.env.GIT_DIR = before;
+    }
+  });
+
   test("fails when the clone has no origin/main", () => {
     const copy = clone(tagMain);
     git(copy, "update-ref", "-d", "refs/remotes/origin/main");
