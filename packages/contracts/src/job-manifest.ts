@@ -1,5 +1,7 @@
 import { z } from "zod";
-import { SCHEMA_VERSION, tierSchema } from "./common.ts";
+import { projectLabelSchema, SCHEMA_VERSION, tierSchema } from "./common.ts";
+
+const limitSchema = z.int().min(1).optional();
 
 /** What a host hands to `yant-runner`. Strict on purpose: a manifest with an extra field, such as a credential, is rejected. */
 export const jobManifestV1Schema = z.strictObject({
@@ -14,5 +16,19 @@ export const jobManifestV1Schema = z.strictObject({
     maxMinutes: z.number().positive(),
     maxUsd: z.number().nonnegative().optional(),
   }),
+  /** Lowers the limits of the engine for this job. A limit that is left out keeps its default. */
+  limits: z
+    .strictObject({
+      maxArchiveBytes: limitSchema,
+      maxEntries: limitSchema,
+      maxFiles: limitSchema,
+      maxTotalBytes: limitSchema,
+      maxFileBytes: limitSchema,
+      maxPathBytes: limitSchema,
+      maxPathDepth: limitSchema,
+      maxExtractSeconds: limitSchema,
+    })
+    .optional(),
+  projectLabel: projectLabelSchema.optional(),
 });
 export type JobManifestV1 = z.infer<typeof jobManifestV1Schema>;

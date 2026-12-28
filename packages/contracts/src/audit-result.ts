@@ -1,8 +1,8 @@
 import { z } from "zod";
-import { SCHEMA_VERSION, tierSchema } from "./common.ts";
+import { projectLabelSchema, SCHEMA_VERSION, tierSchema } from "./common.ts";
 import { evidenceSchema, findingSchema } from "./finding.ts";
 
-export const stackProfileSchema = z.strictObject({
+export const stackProfileSchema = z.object({
   languages: z.array(z.string()),
   frameworks: z.array(z.string()),
   databases: z.array(z.string()),
@@ -24,8 +24,8 @@ const stageFields = {
 
 /** `coverageNote` says what was not checked. It is required unless the stage is ok, and allowed when it is. */
 export const stageRunSchema = z.discriminatedUnion("status", [
-  z.strictObject({ ...stageFields, status: z.literal("ok"), coverageNote: z.string().min(1).optional() }),
-  z.strictObject({
+  z.object({ ...stageFields, status: z.literal("ok"), coverageNote: z.string().min(1).optional() }),
+  z.object({
     ...stageFields,
     status: z.enum(["failed", "skipped", "timeout"]),
     coverageNote: z.string().min(1),
@@ -35,9 +35,9 @@ export type StageRun = z.infer<typeof stageRunSchema>;
 
 const categoryScoreSchema = z.number().min(0).max(100).nullable();
 
-export const scorecardSchema = z.strictObject({
+export const scorecardSchema = z.object({
   /** null means no scanner covered the category, which is not the same as a perfect score. */
-  categories: z.strictObject({
+  categories: z.object({
     security: categoryScoreSchema,
     performance: categoryScoreSchema,
     quality: categoryScoreSchema,
@@ -49,9 +49,15 @@ export const scorecardSchema = z.strictObject({
 });
 export type Scorecard = z.infer<typeof scorecardSchema>;
 
-export const auditResultV1Schema = z.strictObject({
+/**
+ * What the engine hands to a host. Every object in it ignores unknown keys, so a host with an older schema still reads
+ * the result of an engine that added a field.
+ */
+export const auditResultV1Schema = z.object({
   schemaVersion: z.literal(SCHEMA_VERSION),
   jobId: z.uuid(),
+  /** Copied from the manifest. */
+  projectLabel: projectLabelSchema.optional(),
   tier: tierSchema,
   engineVersion: z.string().min(1),
   contentHash: z.string().regex(/^[0-9a-f]{64}$/),

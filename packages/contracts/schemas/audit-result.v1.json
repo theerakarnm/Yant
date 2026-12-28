@@ -11,6 +11,12 @@
       "format": "uuid",
       "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
     },
+    "projectLabel": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 120,
+      "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]*$"
+    },
     "tier": {
       "type": "string",
       "enum": [
@@ -70,8 +76,7 @@
         "authProviders",
         "deployTargets",
         "hasDocker"
-      ],
-      "additionalProperties": false
+      ]
     },
     "stages": {
       "type": "array",
@@ -116,8 +121,7 @@
               "durationMs",
               "costUsd",
               "status"
-            ],
-            "additionalProperties": false
+            ]
           },
           {
             "type": "object",
@@ -163,8 +167,7 @@
               "costUsd",
               "status",
               "coverageNote"
-            ],
-            "additionalProperties": false
+            ]
           }
         ]
       }
@@ -194,12 +197,17 @@
                   "path": {
                     "type": "string",
                     "pattern": "^(?!\\/)(?![\\s\\S]*(?:^|\\/)\\.\\.(?:\\/|$))[\\s\\S]+$"
+                  },
+                  "startLine": {
+                    "not": {}
+                  },
+                  "endLine": {
+                    "not": {}
                   }
                 },
                 "required": [
                   "path"
-                ],
-                "additionalProperties": false
+                ]
               },
               {
                 "type": "object",
@@ -223,8 +231,7 @@
                   "path",
                   "startLine",
                   "endLine"
-                ],
-                "additionalProperties": false
+                ]
               }
             ]
           }
@@ -234,8 +241,7 @@
           "tool",
           "ruleId",
           "location"
-        ],
-        "additionalProperties": false
+        ]
       }
     },
     "findings": {
@@ -303,8 +309,7 @@
                   "required": [
                     "tool",
                     "ruleId"
-                  ],
-                  "additionalProperties": false
+                  ]
                 }
               },
               "location": {
@@ -315,12 +320,17 @@
                       "path": {
                         "type": "string",
                         "pattern": "^(?!\\/)(?![\\s\\S]*(?:^|\\/)\\.\\.(?:\\/|$))[\\s\\S]+$"
+                      },
+                      "startLine": {
+                        "not": {}
+                      },
+                      "endLine": {
+                        "not": {}
                       }
                     },
                     "required": [
                       "path"
-                    ],
-                    "additionalProperties": false
+                    ]
                   },
                   {
                     "type": "object",
@@ -344,8 +354,7 @@
                       "path",
                       "startLine",
                       "endLine"
-                    ],
-                    "additionalProperties": false
+                    ]
                   }
                 ]
               },
@@ -392,8 +401,7 @@
                   "version",
                   "cves",
                   "developmentOnly"
-                ],
-                "additionalProperties": false
+                ]
               },
               "cwe": {
                 "type": "string",
@@ -457,8 +465,7 @@
                   "summaryTh",
                   "stepsTh",
                   "effort"
-                ],
-                "additionalProperties": false
+                ]
               },
               "evidenceIds": {
                 "minItems": 1,
@@ -495,8 +502,7 @@
                   "startLine",
                   "endLine",
                   "text"
-                ],
-                "additionalProperties": false
+                ]
               }
             },
             "required": [
@@ -513,8 +519,7 @@
               "titleTh",
               "impactTh",
               "evidenceIds"
-            ],
-            "additionalProperties": false
+            ]
           },
           {
             "type": "object",
@@ -577,8 +582,7 @@
                   "required": [
                     "tool",
                     "ruleId"
-                  ],
-                  "additionalProperties": false
+                  ]
                 }
               },
               "location": {
@@ -589,12 +593,17 @@
                       "path": {
                         "type": "string",
                         "pattern": "^(?!\\/)(?![\\s\\S]*(?:^|\\/)\\.\\.(?:\\/|$))[\\s\\S]+$"
+                      },
+                      "startLine": {
+                        "not": {}
+                      },
+                      "endLine": {
+                        "not": {}
                       }
                     },
                     "required": [
                       "path"
-                    ],
-                    "additionalProperties": false
+                    ]
                   },
                   {
                     "type": "object",
@@ -618,8 +627,7 @@
                       "path",
                       "startLine",
                       "endLine"
-                    ],
-                    "additionalProperties": false
+                    ]
                   }
                 ]
               },
@@ -666,8 +674,7 @@
                   "version",
                   "cves",
                   "developmentOnly"
-                ],
-                "additionalProperties": false
+                ]
               },
               "cwe": {
                 "type": "string",
@@ -731,8 +738,7 @@
                   "summaryTh",
                   "stepsTh",
                   "effort"
-                ],
-                "additionalProperties": false
+                ]
               },
               "evidenceIds": {
                 "type": "array",
@@ -768,8 +774,7 @@
                   "startLine",
                   "endLine",
                   "text"
-                ],
-                "additionalProperties": false
+                ]
               }
             },
             "required": [
@@ -787,8 +792,7 @@
               "impactTh",
               "evidenceIds",
               "codeEvidence"
-            ],
-            "additionalProperties": false
+            ]
           }
         ]
       }
@@ -853,8 +857,7 @@
             "performance",
             "quality",
             "readiness"
-          ],
-          "additionalProperties": false
+          ]
         },
         "light": {
           "anyOf": [
@@ -879,8 +882,7 @@
         "categories",
         "light",
         "complete"
-      ],
-      "additionalProperties": false
+      ]
     },
     "startedAt": {
       "type": "string",
@@ -906,6 +908,5 @@
     "score",
     "startedAt",
     "finishedAt"
-  ],
-  "additionalProperties": false
+  ]
 }
