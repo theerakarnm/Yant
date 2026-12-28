@@ -14,7 +14,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { type AuditResultV1, auditResultV1Schema, type StageRun } from "@yant/contracts";
+import { type AuditResultV1, auditFailureV1Schema, auditResultV1Schema, type StageRun } from "@yant/contracts";
 import { buildOsvFixture } from "../../../fixtures/osv-db/build.mts";
 
 export { snapshot } from "./snapshot.ts";
@@ -162,6 +162,7 @@ export function makeStore(sample: string, secret = "", manifest: Record<string, 
   return { store, manifestPath: join(store, "manifest.json"), jobId: job.jobId };
 }
 export const readResult = (path: string) => auditResultV1Schema.parse(JSON.parse(readFileSync(path, "utf8")));
+export const readFailure = (path: string) => auditFailureV1Schema.parse(JSON.parse(readFileSync(path, "utf8")));
 export const osvStage = ({ stages }: AuditResultV1): StageRun | undefined =>
   stages.find(({ stage }) => stage === "B2.osv");
 

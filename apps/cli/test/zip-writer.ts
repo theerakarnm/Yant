@@ -1,4 +1,6 @@
 // Writes zip files for tests, also ones that no normal tool would write. No archive is ever committed.
+import { readdirSync, readFileSync, readlinkSync } from "node:fs";
+import { join } from "node:path";
 import { crc32, deflateRawSync } from "node:zlib";
 
 /** The fields that a local header and a central directory record share. */
@@ -118,6 +120,17 @@ export function writeZip(entries: readonly ZipEntry[], options: ZipOptions = {})
   }
   const index = Buffer.concat(directory);
   return Buffer.concat([...body, index, ...writeEnd(entries.length, index.length, position, options)]);
+}
+
+/** What a normal tool puts into an archive of a folder. A wrapper folder is a `prefix` that ends in "/". */
+export function folderEntries(folder: string, prefix = ""): ZipEntry[] {
+  return readdirSync(folder, { withFileTypes: true }).flatMap((item): ZipEntry[] => {
+    const path = join(folder, item.name);
+    const name = prefix + item.name;
+    if (item.isDirectory()) return [{ name: `${name}/`, mode: 0o040755 }, ...folderEntries(path, `${name}/`)];
+    if (item.isSymbolicLink()) return [{ name, mode: 0o120777, content: readlinkSync(path) }];
+    return [{ name, content: readFileSync(path) }];
+  });
 }
 
 function writeEnd(count: number, directorySize: number, directoryStart: number, options: ZipOptions): Uint8Array[] {
