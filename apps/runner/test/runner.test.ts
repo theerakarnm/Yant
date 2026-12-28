@@ -48,7 +48,7 @@ describe("rejects with exit code 2 and writes nothing", () => {
     ["an absolute input key", { inputKey: "/etc" }, "inputKey"],
     ["an input key through a link", { inputKey: "escape" }, "inputKey points outside"],
     ["a missing input", { inputKey: "nothing" }, "inputKey does not exist"],
-    ["an input that is a file", { inputKey: "manifest.json" }, "not a readable directory"],
+    ["an input that is not a zip file", { inputKey: "manifest.json" }, "not a zip file"],
     ["an output key with ..", { outputKey: "../result.json" }, "outputKey"],
     ["an absolute output key", { outputKey: "/tmp/result.json" }, "outputKey"],
     ["an output key through a link", { outputKey: "escape/new/result.json" }, "outputKey points outside"],
