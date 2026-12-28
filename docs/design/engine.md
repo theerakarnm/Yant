@@ -1,7 +1,7 @@
 # Engine design
 
 This is the target design of the Yant engine and the reference for all engine work.
-[`architecture.md`](../architecture.md) describes what exists today, and [`roadmap.md`](roadmap.md) gives the build order.
+[`architecture.md`](../architecture.md) describes what exists today, [`contracts.md`](../contracts.md) describes the contracts for a host, and [`roadmap.md`](roadmap.md) gives the build order.
 
 Every stage, tool and component has one status:
 
@@ -40,7 +40,7 @@ A host is whatever calls them: a person at a terminal, a CI job or a service.
 What the engine expects from its host:
 
 - **One container per job, used once.** A reused container could leak one repo into the audit of another.
-- **Input and output as files.** The host mounts a store, passes a `JobManifest` and reads back an `AuditResult`.
+- **Input and output as files.** The host mounts a store, passes a `JobManifest` and reads back an `AuditResult`, or an `AuditFailure` when the input is rejected.
 - **No credentials in the container or the manifest.** Code from the scanned repo runs in the same container during F2 and could use them.
 - **A stronger isolation layer for the Full tier,** such as a kernel boundary, because F2 runs code nobody has reviewed.
 - **Network closed by default, and opened per stage:**
@@ -69,7 +69,7 @@ AI passes start only after every tool has finished, because their input is the t
 | Stage | What it does | Status |
 | --- | --- | --- |
 | B0 directory intake | Copies a directory, applies exclusions and limits, computes the content hash | `Built`: [`workspace.ts`](../../packages/sandbox/src/workspace.ts) |
-| B0 zip intake | Unpacks an archive safely, then continues as for a directory | `Planned`, step 3 |
+| B0 zip intake | Checks and unpacks an archive, then continues as for a directory | `Built`: [`zip.ts`](../../packages/sandbox/src/zip.ts) |
 | B1 stack, first signals | Detects JavaScript, TypeScript, Next.js and Docker | `Built`: [`stack.ts`](../../packages/core/src/stack.ts) |
 | B1 dependency files | Lists manifests and lockfiles by name, and reports every ecosystem that no scanner checks | `Built`: [`dependency-files.ts`](../../packages/core/src/dependency-files.ts) |
 | B1 stack, other signals | Languages, frameworks, databases, auth providers and deploy targets | `Planned`, with the scanner that needs them |
@@ -99,21 +99,24 @@ This page links to them and does not repeat fields.
 | --- | --- | --- |
 | [`JobManifestV1`](../../packages/contracts/src/job-manifest.ts) ([JSON Schema](../../packages/contracts/schemas/job-manifest.v1.json)) | host -> `yant-runner` | `Built` |
 | [`AuditResultV1`](../../packages/contracts/src/audit-result.ts) ([JSON Schema](../../packages/contracts/schemas/audit-result.v1.json)) | engine -> host | `Built` |
+| [`AuditFailureV1`](../../packages/contracts/src/audit-failure.ts) ([JSON Schema](../../packages/contracts/schemas/audit-failure.v1.json)) | engine -> host, instead of a result | `Built` |
+| [`JobOutputV1`](../../packages/contracts/src/job-output.ts) ([JSON Schema](../../packages/contracts/schemas/job-output.v1.json)) | a result or a failure, as a host finds it | `Built` |
 | [`Finding` and `Evidence`](../../packages/contracts/src/finding.ts) | inside `AuditResultV1` | `Built` |
 | [`ScannerAdapter`](../../packages/core/src/scanner.ts) | scanner -> `core` | `Built` |
 | [`AuditPorts`](../../packages/core/src/ports.ts) | `core` -> sandbox | `Built` |
 | AI pass output, sent through the `submit_findings` tool | AI pass -> `core` | `Planned`, step 7 |
-| `ReportModel` | `buildReportModel` -> renderer | `Planned`, step 3 |
+| [`ReportModelV1`](../../packages/contracts/src/report-model.ts) ([JSON Schema](../../packages/contracts/schemas/report-model.v1.json)) | `buildReportModel` -> renderer | `Built` |
 
 Rules:
 
 - Every top-level payload has a `schemaVersion`, so a reader can reject what it does not know.
-- The manifest is strict and rejects unknown fields, so a credential cannot slip in.
-- `AuditResultV1` is strict too, so a reader with the old schema rejects a result with a new field. After the freeze, a new field means a new version.
+- The manifest is strict and rejects unknown fields at every level, so a credential does not go unnoticed.
+- Readers of everything the engine returns ignore unknown fields, so a new optional field needs no new version.
+- What an adapter says about a finding is checked against a strict schema, so an adapter cannot set a field that belongs to `core`.
 - Every finding needs evidence: the id of a tool result, or a path, lines and quoted code.
 
-The v1 contracts cannot express some of this design yet.
-Q2, Q4, Q5, Q6 and Q13 list the gaps, and roadmap step 3 closes them before the freeze.
+[`contracts.md`](../contracts.md) says which changes need a new version and what a host has to check itself.
+The answers to Q2, Q4, Q5, Q6 and Q13 say how the planned parts of this design fit into v1.
 
 ## Scanner adapters and tool matrix
 
@@ -213,27 +216,27 @@ This keeps irrelevant rules out of the result and makes the choice visible.
 | Component | Rule | Status |
 | --- | --- | --- |
 | Copy | Tools see a temporary copy, and the original is only read | `Built`: [`workspace.ts`](../../packages/sandbox/src/workspace.ts) |
-| Exclusions | Vendor folders, build output, binary files and very large files are left out and counted in `coverageNote` | `Built`: [`workspace.ts`](../../packages/sandbox/src/workspace.ts) |
-| Limits | Maximum file count and total size | `Built`: [`workspace.ts`](../../packages/sandbox/src/workspace.ts) |
-| Limits per tier | A lower size limit for Basic than for Full | `Open` (Q21) |
-| Safe unzip | Rejects paths that leave the target folder, links and zip bombs, and limits file count and total size | `Planned`, step 3 |
-| Content hash | SHA-256 over the paths and contents that were copied | `Built`: [`workspace.ts`](../../packages/sandbox/src/workspace.ts) |
+| Exclusions | Vendor folders, build output, binary files and very large files are left out and named or counted in `coverageNote`; `.git` and the metadata of macOS are left out without a note | `Built`: [`source-copy.ts`](../../packages/sandbox/src/source-copy.ts) |
+| Limits | Maximum file count and total size, and for a zip also its size, entries, paths and time | `Built`: [`limits.ts`](../../packages/sandbox/src/limits.ts) |
+| Limits per job | One set of defaults, and a host can only lower them in the manifest, for example for Basic (Q21) | `Built`: [runner](../../apps/runner/src/main.ts) |
+| Safe unzip | Rejects paths that leave the target folder, archives that contradict themselves and input above a limit; leaves links out with a note | `Built`: [`zip.ts`](../../packages/sandbox/src/zip.ts), [`zip-directory.ts`](../../packages/sandbox/src/zip-directory.ts) |
+| Content hash | SHA-256 over the paths and contents that were copied | `Built`: [`source-copy.ts`](../../packages/sandbox/src/source-copy.ts) |
 | Command runner | No shell, no host environment except `PATH`, time limit per process group, capped output | `Built`: [`command.ts`](../../packages/sandbox/src/command.ts) |
-| Clean-up | The copy is deleted after the audit, also on Ctrl-C | `Built`: [`audit-directory.ts`](../../packages/sandbox/src/audit-directory.ts) |
-| `yant scan <dir>` | Runs Basic on a directory and writes JSON | `Built`: [CLI](../../apps/cli/src/main.ts) |
+| Clean-up | The copy is deleted after the audit, also when the input is rejected and on Ctrl-C | `Built`: [`temp-folder.ts`](../../packages/sandbox/src/temp-folder.ts) |
+| `yant scan <dir\|zip>` | Runs Basic on a directory or a zip file and writes JSON | `Built`: [CLI](../../apps/cli/src/main.ts) |
 | `yant scan --deep` | Runs the deep stages from the CLI | `Open` (Q16) |
-| `yant-runner`, stage `scan` | Reads a manifest, writes the result in one step | `Built`: [runner](../../apps/runner/src/main.ts) |
+| `yant-runner`, stage `scan` | Reads a manifest, writes a result or a failure in one step | `Built`: [runner](../../apps/runner/src/main.ts) |
 | `yant-runner`, stages `deep` and `ai-pass` | The same for the Full tier | `Planned`, steps 6 and 7 |
 | `yant-scan` image | Static scanners, the npm vulnerability database and the runner, not as root | `Built`: [Dockerfile](../../images/scan/Dockerfile) |
 | `yant-deep` image | Everything in `yant-scan` plus deep tools, Postgres and build tools | `Planned`, step 6 |
-| Database refresh | A scheduled workflow builds the image with a new database and tests it. It publishes nothing; how users get a new image is Q19, step 3 | `Built`: [`nightly.yml`](../../.github/workflows/nightly.yml) |
+| Database refresh | A scheduled workflow builds the image with a new database and tests it. It publishes nothing, so a host builds its image again when it wants newer data (Q19) | `Built`: [`nightly.yml`](../../.github/workflows/nightly.yml) |
 
 Decisions:
 
 - **Vulnerability databases are baked into the image.** The scan stage can then run without any network, and is faster.
 - **There are two images.** Basic stays small, and only Full carries a database server and build tools.
 - **The content hash ignores excluded files.** Reinstalling dependencies does not change the result.
-- **A host may cache a stage** by content hash, stage, tool version, ruleset version and `dataPublishedAt`. Without that date a cached result would hide a new vulnerability. One gap is not solved yet: the content hash covers copied files only, so it stays the same when a lockfile is added that is a link or too large to copy. A new scan reports that lockfile as not checked, and a cached result does not ([Q22](#open-questions)).
+- **A host may cache a stage** by content hash, stage, tool version, ruleset version and `dataPublishedAt`. Without that date a cached result would hide a new vulnerability. One gap is not solved in v1: the content hash covers copied files only, so it stays the same when a lockfile is added that is a link or too large to copy. A new scan reports that lockfile as not checked, and a cached result does not ([Q22](#answered-questions)).
 
 ## AI harness
 
@@ -289,6 +292,7 @@ Status: `Planned`, step 7.
 | Four categories start at 100 and lose points by severity and confidence of open findings | One number per topic is easy to follow | `Built`: [`scoring.ts`](../../packages/core/src/scoring.ts) |
 | One tool can take at most 50 points from a category. The light ignores this limit | A long list from one tool must not hide what another one found | `Built`: [`scoring.ts`](../../packages/core/src/scoring.ts) |
 | One critical finding is red, one high finding is amber, otherwise green | An average could look good next to a serious hole | `Built`: [`scoring.ts`](../../packages/core/src/scoring.ts) |
+| The overall score is the lowest score of the checked categories | An average could hide the weak one | `Built`: [`scoring.ts`](../../packages/core/src/scoring.ts) |
 | `null` when nothing checked a category, or when an incomplete scan found nothing serious | Unchecked must not look clean | `Built`: [`scoring.ts`](../../packages/core/src/scoring.ts) |
 | Weights calibrated against real audits | Today's weights are a first guess | `Planned`, step 5 |
 | Pass/fail standard: a checklist where every item is passed, failed or not checked | A reader can compare it with a public standard | `Planned`, step 5 (Q12) |
@@ -308,26 +312,28 @@ ASVS levels are cumulative, so level 2 includes level 1 ([overview](https://qual
 
 ## Report model
 
-Status: `Planned`, step 3.
+Status: `Built`: [`build-report-model.ts`](../../packages/report/src/build-report-model.ts).
 
 `buildReportModel(result, tier)` turns an `AuditResult` into the data a renderer needs.
-It removes fields before rendering, because a field that is only hidden by a template still reaches the reader.
+`tier` is `simple` or `full` and names the report, not the checks that ran.
+Each report is built from its own list of fields, because a field that is only hidden by a template still reaches the reader.
 Rendering is the host's job.
 
-| Data | `basic` | `full` |
+| Data | `simple` | `full` |
 | --- | --- | --- |
-| Date, `light`, whether the scan was complete | Yes | Yes |
+| Project label, date, `light`, whether the scan was complete | Yes | Yes |
 | `contentHash` | No | Yes |
-| Score | Overall score (Q13) | Per category |
-| Number of findings by category and severity | Yes | Yes |
-| Findings | Top three: `titleTh` and `impactTh` | All |
-| `location`, `sources`, evidence | No | Yes |
-| `fix`, including `effort`, ordered by priority | No | Yes |
-| Standard checklist | No | Yes |
-| Scope | States that it was an automated static scan | Tools that ran, coverage gaps, what was not checked |
+| Score | Overall score | Overall score and per category |
+| Number of open findings by category and severity | Yes | Yes |
+| Findings | The three most serious open ones, each with general texts that name nothing from the scanned code | All, each with its status, `titleTh`, `impactTh`, `package` and `cwe` |
+| `location`, evidence with tool and rule | No | Yes |
+| `fix`, including `effort` | No | When the finding has one |
+| Standard checklist | No | `Planned`, step 5 |
+| Scope | States that it was an automated static scan, and how many stages have a gap | The same, with every stage, its versions and its `coverageNote` |
 
-A missing verdict must stay visible in both tiers: `light: null` is never shown as green.
-A raw secret can never appear, because the result does not contain one.
+Findings are ordered by severity, then confidence, then fingerprint.
+A missing verdict must stay visible in both reports: `light: null` is never shown as green.
+The report adds no source of secrets: the tools leave the secret out of a finding, and the model has no `codeEvidence`.
 
 ## Failure handling
 
@@ -341,7 +347,8 @@ A raw secret can never appear, because the result does not contain one.
 | An adapter throws | Its stage is `failed`, and the other scanners finish | `Built`: [`run-audit.ts`](../../packages/core/src/run-audit.ts) |
 | The time budget of the job runs out | Remaining work ends as `timeout`, and finished stages are kept | `Built`: [`run-audit.ts`](../../packages/core/src/run-audit.ts) |
 | A tool skips files on its own | The stage stays `ok` with a `coverageNote` | `Built`: [`gitleaks`](../../packages/scanners/gitleaks/src/index.ts) |
-| Bad input or an engine error | Exit code 2 and no result | `Built`: [CLI](../../apps/cli/src/main.ts), [runner](../../apps/runner/src/main.ts) |
+| The input is read and rejected, for example an unsafe zip or one above a limit | Exit code 3, and the runner writes an `AuditFailure` with a stable code | `Built`: [`input-error.ts`](../../packages/sandbox/src/input-error.ts), [runner](../../apps/runner/src/main.ts) |
+| Wrong usage, an invalid manifest, a missing input or an engine error | Exit code 2 and no result | `Built`: [CLI](../../apps/cli/src/main.ts), [runner](../../apps/runner/src/main.ts) |
 | A step in F2 fails | A readiness finding, and the audit continues | `Planned`, step 9 |
 | AI output does not match the schema | One retry with the error attached, then the pass is `failed` with a `coverageNote` | `Planned`, step 7 |
 | An AI pass reaches its limit | It stops, and valid partial results are kept with a `coverageNote` | `Planned`, step 7 |
@@ -355,6 +362,8 @@ Default time limits, to be tuned with real audits:
 | Whole job | 10 minutes | 90 minutes |
 
 The whole-job limit comes from the host as `budget.maxMinutes` in the manifest (`Built`: [runner](../../apps/runner/src/main.ts)).
+It limits the unpacking of a zip and then, counted again from zero, all tools together.
+Copying a directory has no limit, so a host that needs a hard one stops the container itself.
 The engine has no default of its own, so the 10 and 90 minutes are what a host should send.
 Logs contain progress and metadata only, never scanned code or secrets.
 
@@ -367,9 +376,9 @@ For parts that exist, this page describes the code:
 
 | Topic | Original design | Code today |
 | --- | --- | --- |
-| Input | Zip or workspace | A directory |
+| Link in a zip | The archive is rejected | The link is left out with a note, as in a directory |
 | Result delivery | The container notifies the host | The runner writes a file, and its exit code is the signal |
-| Manifest and result schemas | Unknown fields allowed | Strict, unknown fields rejected |
+| Manifest schema | Unknown fields allowed | Strict, unknown fields rejected |
 | Stack detection | Many manifests and config files | `package.json` and Dockerfile names |
 | Finding filter | Findings in tests, fixtures and examples are dropped | Kept |
 | Fingerprint | Rule, path and normalized surrounding code | Tool, rule, path, masked first line, and a counter for identical lines. For a package: tool, path, name and version |
@@ -377,7 +386,6 @@ For parts that exist, this page describes the code:
 | Secrets | Masked, with the last four characters visible | Never in the result, not even in part |
 | Retry | Once for every tool failure | Not after a timeout, for a missing tool or database, or for a failure the adapter marks as final |
 | Coverage note | When a stage fails or is skipped | Also on an `ok` stage that left something out |
-| Score | Overall score and categories | Categories only |
 | Traffic light | Red, amber, green | Also `null` when the scan was incomplete |
 | Score weights | In a config file | A constant in the code |
 | Ruleset version | Part of the cache key | Not recorded |
@@ -441,29 +449,29 @@ Each question names the roadmap step that needs the answer.
 | | Question | Needed by |
 | --- | --- | --- |
 | Q1 | Hard rule 1 in [`AGENTS.md`](../../AGENTS.md) says scanned code is never executed. F2 executes it, splinter needs the repo's migrations, and knip loads its config. Is there an exception for `yant-deep` only? The rule stands until a human approves one. | Step 6 |
-| Q2 | Findings and evidence require a file. How are "the build fails", "there are no tests", a Lighthouse value or a database lint expressed? | Step 3 |
-| Q4 | The manifest cannot name an AI pass or point to an earlier result, and `deep` is one stage although F1 and F2 need different networks. Is it split into two stages? | Step 3 |
-| Q5 | `AuditResultV1` has no place for the Basic summary. Is it a field, or a separate payload? | Step 3 |
-| Q6 | Scoring counts only `open` findings, so a critical AI finding in `needs_review` does not change the light. Is that intended? And how is a secret inside `codeEvidence.text` masked while the quote can still be checked? | Step 3 |
 | Q7 | TruffleHog needs git history, but the workspace leaves out `.git`. How does history reach the container? Verifying a secret with its provider needs network and consent: is it left out? | Step 6 |
-| Q8 | `packages/ai` needs Pi as a dependency and read access to files. Today `zod` is the only runtime dependency, and only `sandbox` and `apps/*` may touch files. Which rule changes? | Step 7 |
+| Q8 | `packages/ai` needs Pi as a dependency and read access to files. Today `zod` is the only runtime dependency besides `yauzl` in `packages/sandbox`, and only `sandbox` and `apps/*` may touch files. Which rule changes? | Step 7 |
 | Q9 | Which stacks does the first version support? The original suggests JavaScript and TypeScript with Next.js or Vite, and Supabase or Firebase. | Step 4 |
 | Q10 | Are quick config checks Semgrep rules, or a check inside the engine? An adapter can only describe a command. | Step 4 |
 | Q11 | Are findings in tests and fixtures dropped, lowered or marked? A real secret in a test file is still leaked, and a dropped finding needs a `coverageNote`. | Step 4 |
 | Q12 | Who maps rules to ASVS items, which level 2 items are included, and where does the checklist live in the result? | Step 5 |
-| Q13 | How is the overall score computed, and what is it when a category is `null`? Where does the project name come from, and which finding statuses are listed? | Step 3 |
 | Q15 | In F2, code from the repo runs in the same container as the engine. How is it kept from changing results, for example with a separate user? | Step 9 |
 | Q16 | Does `yant scan --deep` require a container? Without one, the scanned code would run as the current user. | Step 6 |
 | Q17 | Are Semgrep taint rules, Checkov, Bandit, ESLint, Ruff, fallow and `EXPLAIN` in scope? No roadmap step covers them. The original also bakes in Trivy's vulnerability database, but names no check that uses it. | Step 8 |
 | Q18 | Does agreement between tools raise confidence, and by how much? | Step 5 |
-| Q19 | Which license applies to the first release? Who publishes the packages and images, and how often is the vulnerability database rebuilt? The original suggests every night. | Step 3 |
 | Q20 | What does the Basic summary return without a model, as in the CLI, or when the call fails? | Step 5 |
-| Q21 | What are the limits for zip files and for the repo size of each tier? | Step 3 |
-| Q22 | The content hash covers copied files only. How does a cache key notice a lockfile that is left out of the copy, because it is a link or too large? | Step 3 |
 
 ### Answered questions
 
 | | Question | Answer |
 | --- | --- | --- |
+| Q2 | Findings and evidence require a file. How are "the build fails", "there are no tests", a Lighthouse value or a database lint expressed? | They use the path `.`, which stands for the whole repo and has no lines. The contract accepts it, and no scanner uses it yet. |
 | Q3 | Where do a package name, a fixed version and a severity from the report come from, and how do vulnerabilities in one lockfile stay separate? | `describe` gets the whole result with the properties that `toSarif` left on it, not only the rule. A finding has a `package` field. A location can have no line, and an adapter can name what a result is about, which alone decides what merges: [`scanner.ts`](../../packages/core/src/scanner.ts), [`dedup.ts`](../../packages/core/src/dedup.ts). |
+| Q4 | How does the manifest name an AI pass or point to an earlier result, and is `deep` split into two stages? | With new optional fields and new values of `stage`, which are additive in v1. Step 6 can decide about the split without a new version. A runner that does not know a field or a stage answers with exit code 2. |
+| Q5 | Where does the Basic summary go? | Into a new optional field of `AuditResultV1`, which is additive. The simple report shows it only when its own list of fields names it. |
+| Q6 | Does a critical AI finding in `needs_review` change the light, and how is a secret inside `codeEvidence.text` masked? | Scoring counts `open` findings only, so it does not. No result has `codeEvidence` today, and the step that first produces it settles the masking. |
+| Q13 | How is the overall score computed, where does the project name come from, and which finding statuses are listed? | The overall score is the lowest score of the checked categories, and `null` when none was checked. The name is `projectLabel` from the manifest. The full report lists every finding with its status, and the simple report and all counts use `open` findings only. |
 | Q14 | Where are the ruleset version and the vulnerability database version recorded? | A stage has the date of its database in `dataPublishedAt`: [`audit-result.ts`](../../packages/contracts/src/audit-result.ts). There is no field for a ruleset version. gitleaks uses the rules inside its pinned version, so `toolVersion` covers them. A tool with separate rules, such as Semgrep in step 4, has to record their version as well. |
+| Q19 | Which license applies to the first release, who publishes, and how often is the vulnerability database rebuilt? | Decided and not done yet: the license is Apache-2.0, and GitHub Packages gets only the packages a host needs. No image is published: a host checks out the release tag, builds one itself, and repeats the build to get a newer database. |
+| Q21 | What are the limits for zip files and for the repo size of each tier? | Both tiers have the same defaults: [`limits.ts`](../../packages/sandbox/src/limits.ts). A host can lower each one per job. |
+| Q22 | The content hash covers copied files only. How does a cache key notice a lockfile that is left out of the copy, because it is a link or too large? | It does not, and v1 leaves this open. [`contracts.md`](../contracts.md#contenthash-is-not-a-cache-key-on-its-own) tells hosts not to use the hash alone, and a new optional field could close the gap later. |
