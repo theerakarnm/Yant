@@ -1,8 +1,11 @@
 import { spawnSync } from "node:child_process";
 
 export function git(root: string, ...args: string[]): string {
+  // In a hook or "git rebase --exec", GIT_DIR and its like name the repository of the caller and win over cwd.
+  const inherited = Object.entries(process.env).filter(([name]) => !name.startsWith("GIT_"));
   const { status, stdout, stderr, error } = spawnSync("git", args, {
     cwd: root,
+    env: Object.fromEntries(inherited),
     encoding: "utf8",
     maxBuffer: 64 * 1024 * 1024,
   });
