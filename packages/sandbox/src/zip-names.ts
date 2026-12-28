@@ -33,10 +33,15 @@ function decodeName(raw: Buffer): string {
   }
 }
 
-/** The type bits count whatever system the entry claims to come from. Anything that is not a file or folder is a link. */
+/** The type bits count whatever system the entry claims to come from. */
+const readType = (entry: Entry) => (entry.externalFileAttributes >>> 16) & TYPE_BITS;
+
+const hasFolderName = (entry: Entry) => entry.fileNameRaw.at(-1) === 0x2f;
+
+/** Anything that is not a file or folder is a link. */
 export function readKind(entry: Entry): EntryKind {
-  const type = (entry.externalFileAttributes >>> 16) & TYPE_BITS;
-  if (entry.fileNameRaw.at(-1) === 0x2f || type === FOLDER_BITS) return "folder";
+  const type = readType(entry);
+  if (hasFolderName(entry) || type === FOLDER_BITS) return "folder";
   return type === 0 || type === FILE_BITS ? "file" : "link";
 }
 
@@ -44,6 +49,13 @@ export function readKind(entry: Entry): EntryKind {
 export function findExcludedFolder(segments: readonly string[], kind: EntryKind): string | undefined {
   const folders = kind === "folder" ? segments : segments.slice(0, -1);
   return folders.find((name) => EXCLUDED_FOLDERS.has(name));
+}
+
+/** Such data would go unscanned: a folder is skipped, but `unzip` writes a file when only the type bits say folder. */
+export function isContradictoryFolder(entry: Entry, segments: readonly string[]): boolean {
+  const isNamedFolder = hasFolderName(entry);
+  const isContradictory = isNamedFolder ? entry.uncompressedSize > 0 : readType(entry) === FOLDER_BITS;
+  return isContradictory && findExcludedFolder(segments, isNamedFolder ? "folder" : "file") === undefined;
 }
 
 export const isExcludedFile = (segments: readonly string[], kind: EntryKind) =>
