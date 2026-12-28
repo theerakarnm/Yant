@@ -101,9 +101,11 @@ The most useful contribution is a scanner adapter: [`docs/adding-a-scanner.md`](
 bun run check           # lint, types and tests for the engine
 ```
 
+- [`CONTRIBUTING.md`](CONTRIBUTING.md) has the setup, the checks and the commit rules.
 - Follow [`AGENTS.md`](AGENTS.md); it applies to humans and AI agents.
 - Use [Conventional Commits](https://www.conventionalcommits.org/).
 - Never commit a real secret, or a fake one that looks real.
+- Report a security problem as [`SECURITY.md`](SECURITY.md) describes, not in an issue.
 
 ## Landing site
 

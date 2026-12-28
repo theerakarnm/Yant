@@ -4,8 +4,8 @@ This page is for the author of a host: the program that starts the engine and re
 It describes the v1 contracts, what may change in them, and what a host has to check itself.
 [`architecture.md`](architecture.md) describes the engine behind them.
 
-Nothing is published yet.
-The rules about changes on this page apply from release v0.1.0.
+Each release publishes them as [`@theerakarnm/yant-contracts`](../packages/contracts/README.md), and `buildReportModel` as [`@theerakarnm/yant-report`](../packages/report/README.md), starting with v0.1.0.
+The rules about changes on this page apply from that release on.
 
 ## The five contracts
 
@@ -141,7 +141,7 @@ Neither Zod nor the JSON Schema checks these:
 **The length of text** is counted in code points, as JSON Schema does it.
 The engine uses Zod 4.6.7, which counts the same way.
 Zod before 4.5.0 counts UTF-16 units and rejects a valid label of 61 emoji.
-The declared range `^4.3.6` allows those versions, so a host that validates with Zod needs 4.5.0 or later.
+The declared range `^4.5.0` leaves those versions out.
 
 ## Golden samples
 
