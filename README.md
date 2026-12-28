@@ -10,7 +10,8 @@ Every finding is backed by evidence from a standard scanner.
 > Nothing is published to npm or a container registry yet, and every API may change.
 
 This repository holds the engine, the CLI, the container runner and the landing site.
-The engine outputs JSON only; turning that into a report is up to whoever consumes it.
+The engine outputs JSON only.
+`buildReportModel` in [`packages/report`](packages/report) picks the data for a simple or a full report, and rendering it is up to whoever consumes it.
 
 ## Try it
 
@@ -27,6 +28,7 @@ bun install
 bun run osv:db                                         # vulnerability database for osv-scanner, about 226 MB
 apps/cli/src/main.ts scan ../my-app                    # JSON on stdout, progress on stderr
 apps/cli/src/main.ts scan ../my-app --out result.json
+apps/cli/src/main.ts scan ../my-app.zip                # a zip file works too
 ```
 
 `bun run osv:db` stops after 10 minutes, so a slow connection can fail.
@@ -38,18 +40,22 @@ Start the file directly, as shown.
 Its first line turns off Bun's config and `.env` loading, which matters when you run it inside a repo you do not trust.
 
 The exit code is 0 when there is a valid result, also when it has findings or a scanner failed.
-It is 2 for bad input or an engine error.
+It is 2 for wrong usage, a missing input or an engine error.
+It is 3 when the input is rejected, for example a damaged or unsafe zip, or a project without files; the reason is on stderr.
 
-Your code is copied to a temp folder, scanned there and deleted.
+Your code is copied or unpacked to a temp folder, scanned there and deleted.
 It is never executed, and nothing leaves your machine.
 
 ## Read the result
 
 The result is an `AuditResult`; its JSON Schema is in [`packages/contracts/schemas`](packages/contracts/schemas).
+[`docs/contracts.md`](docs/contracts.md) explains every contract, the limits, the failure codes and what may change.
 
 - `findings`: what was found, where, how serious, with Thai text for business owners. The secret itself is never included.
 - `stages`: which scanner ran, what it could not check (`coverageNote`) and how old its database is (`dataPublishedAt`).
 - `score.categories`: 0 to 100, or `null` when nothing checked that category.
+- `score.overall`: the lowest of these scores.
+- `score.complete`: whether everything that applies was checked, so read it together with the score.
 - `score.light`: `red`, `amber`, `green`, or `null` when the scan was not complete enough to say.
 
 The scoring weights are not calibrated yet.
@@ -61,7 +67,7 @@ bun run image:scan      # downloads the database too; docker by default, CONTAIN
 docker run --rm --network none -v "$PWD/store:/store" yant-scan /store/manifest.json --store /store
 ```
 
-`store/manifest.json` names the input directory and the output file, both relative to the store:
+`store/manifest.json` names the input, which is a directory or a zip file, and the output file, both relative to the store:
 
 ```json
 {
@@ -77,10 +83,11 @@ docker run --rm --network none -v "$PWD/store:/store" yant-scan /store/manifest.
 
 The image runs as user 1000, which must be able to write to the store.
 It holds no credentials and needs no network.
+When the input is rejected, the exit code is 3 and the output file holds an `AuditFailure` with a code instead of a result.
 
 ## Planned
 
-Not built yet: more scanners (code rules, config), zip and GitHub input, a Full tier that builds and tests the app, AI passes that explain findings, and published packages.
+Not built yet: more scanners (code rules, config), GitHub input, a Full tier that builds and tests the app, AI passes that explain findings, and published packages.
 See [`docs/design/engine.md`](docs/design/engine.md) for the design and the full list, and [`docs/architecture.md`](docs/architecture.md) for what exists today.
 
 ## Contributing

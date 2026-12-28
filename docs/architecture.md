@@ -1,36 +1,41 @@
 # Engine architecture
 
 This page describes what exists today.
+[`contracts.md`](contracts.md) is for the program that starts the engine and reads its results.
 [`design/engine.md`](design/engine.md) is the target design, and [`design/roadmap.md`](design/roadmap.md) gives the build order.
 
 ## Package map
 
 | Package | Name | Job | May use |
 | --- | --- | --- | --- |
-| `packages/contracts` | `@yant/contracts` | Zod schemas, inferred types, JSON Schema | web standards only |
+| `packages/contracts` | `@yant/contracts` | Zod schemas, inferred types, JSON Schema, golden samples | web standards only |
 | `packages/core` | `@yant/core` | `runAudit`: stages, SARIF normalize, dedup, fingerprint, scoring, stack detection, dependency file list | web standards only |
+| `packages/report` | `@yant/report` | `buildReportModel`: turns an `AuditResult` into the data of a simple or full report | web standards only |
 | `packages/scanners/gitleaks` | `@yant/scanner-gitleaks` | Describes the gitleaks command and its rules | web standards only |
 | `packages/scanners/osv` | `@yant/scanner-osv` | Describes the osv-scanner command, turns its report into SARIF and finds dependencies it did not check | web standards only |
-| `packages/sandbox` | `@yant/sandbox` | Copies the input, finds installed scanner data, starts processes, cleans up | Node APIs |
-| `apps/cli` | `yant` | `yant scan <dir>` | Node APIs |
-| `apps/runner` | `yant-runner` | `JobManifest` in, `AuditResult` out | Node APIs |
+| `packages/sandbox` | `@yant/sandbox` | Copies a directory or unpacks a zip, finds installed scanner data, starts processes, cleans up | Node APIs |
+| `apps/cli` | `yant` | `yant scan <dir\|zip>` | Node APIs |
+| `apps/runner` | `yant-runner` | `JobManifest` in, `AuditResult` or `AuditFailure` out | Node APIs |
 
 Dependencies point one way:
 
 ```text
 apps/* -> sandbox, scanners/* -> core -> contracts
+                                report -> contracts
 ```
 
 Scanners and `sandbox` never import each other.
 A scanner depends on `@yant/core` and, if needed, on `zod`, and on nothing else.
+`report` depends on `contracts` only, and no app's own code calls it: a host does, with a finished result.
+`sandbox` is the only package that uses `yauzl`, which reads the structure of a zip.
 The neutral packages must also run in Cloudflare Workers.
 `tsconfig.neutral.json` loads no Bun or Node types and `biome.json` bans their modules and globals, so a mistake fails `bun run check`.
 
 ## Data flow
 
 ```text
-directory
-  -> sandbox: copy to a temp folder, compute contentHash
+directory or zip
+  -> sandbox: copy or unpack to a temp folder, compute contentHash
   -> core: detect the stack from package.json and Dockerfile names
   -> core: list manifests and lockfiles by name
   -> core: ask each adapter whether it applies
@@ -39,8 +44,20 @@ directory
   -> adapter: tool output -> SARIF
   -> core: validate SARIF -> merge duplicates -> fingerprint -> score
   -> core: validate the AuditResult against its schema
-  -> app: write JSON
   -> sandbox: delete the temp folder
+  -> app: write JSON
+
+rejected input
+  -> sandbox: delete the temp folder
+  -> runner: write an AuditFailure; CLI: print the code
+```
+
+A host can then turn the result into a report:
+
+```text
+AuditResult
+  -> report: buildReportModel, simple or full
+  -> host: render
 ```
 
 `auditDirectory` in `sandbox` joins these steps, and both apps call it.
@@ -50,7 +67,9 @@ directory
 
 - Nothing in the scanned directory is executed, imported or installed.
 - The original is only read. Links are not followed, and pipes and sockets are not opened.
-- The copy leaves out `.git`, `node_modules`, `.next`, `dist`, files over 5 MB, and files that have both a binary extension and a NUL byte.
+- The copy leaves out `node_modules`, `.next`, `dist`, files over 5 MB, and files that have both a binary extension and a NUL byte near the start.
+  The `coverageNote` says so.
+- It also leaves out `.git`, `__MACOSX` and `.DS_Store`, without a note, because they hold no code of the project.
 - Tools run in an engine-owned folder above the copy, so they never find the repo's own config or ignore files.
 - Tools start without a shell and without host environment variables except `PATH`. On timeout the whole process group is killed.
 - An adapter can add environment variables for its tool. When it tries to replace `PATH`, `HOME`, `TMPDIR` or `LANG`, the command does not start and the stage fails.
@@ -59,6 +78,40 @@ directory
 
 The CLI is not a container: the tool itself runs as the current user.
 For stronger isolation use the image with `--network none`.
+
+## Zip files
+
+A directory and a normal zip of the same files give the same `contentHash`, gaps and findings.
+The exception is a project whose only content is one folder, because its zip looks like one with a wrapper folder.
+The file system decides whether the input is a directory or a zip, never its name.
+[`zip.ts`](../packages/sandbox/src/zip.ts) checks the structure of the whole archive before it unpacks the first file:
+
+1. The size of the archive and its first bytes.
+2. The records at its end, which say how many entries there are and where.
+3. Every entry in the central directory: name, type, encryption, compression, duplicates and limits.
+4. The local header of every file it will read, and that no two files share data.
+
+Then it unpacks one file at a time into memory, compares the size and the checksum, and writes the file.
+
+- One problem in these steps rejects the whole archive.
+  The steps run in the order above, and the first problem found decides which code the host gets.
+  So a problem in the central directory wins over one in the local header of an earlier entry.
+- Only new regular files with mode `0600` are written.
+  A link or a special file is left out with a note.
+- A single top-level folder around all the content does not show up in the paths.
+- The archive is only read, and an archive inside it is not opened.
+- No message, log line or failure holds a name from the archive.
+
+The limits are in [`limits.ts`](../packages/sandbox/src/limits.ts), and a host can lower them.
+[`contracts.md`](contracts.md#read-the-outcome) lists the failure codes and what a zip scan cannot tell.
+
+## Exit codes
+
+| Code | Meaning |
+| --- | --- |
+| 0 | There is a valid result, also when it has findings or a scanner failed. |
+| 2 | Wrong usage, an invalid manifest, a missing input or an engine error. There is no result. |
+| 3 | The input was read and rejected. The runner writes an `AuditFailure` to `outputKey`, and the CLI prints the code to stderr. |
 
 ## Scanner data
 
@@ -113,7 +166,7 @@ A `preload` script runs before the app and can fake the flags, so only the safe 
 - `complete` is true when every stage that applies is `ok` and no language went unchecked.
 - A category without a finished stage and without findings scores `null`, never 100.
 - `light` is `null` when nothing critical or high was found, but the scan is not complete or no category was checked. Green would call unchecked code safe.
-- A directory with no files to scan is an input error with exit code 2.
+- An input with no files to scan is rejected with exit code 3 and the code `input_no_files`.
 
 ## Dependencies nobody checked
 
@@ -124,7 +177,7 @@ Only `package.json` is also read, as data.
 
 - Every adapter lists the ecosystems it checks. An ecosystem that is in the repo but on no list gets its own `skipped` stage, for example `B2.dependencies.python`, and the scan is not complete.
 - The stage of a scanner that does not apply is `skipped` too, but it leaves nothing unchecked and does not affect `complete`.
-- The sandbox names every file it leaves out: too large, binary, unreadable, a link or a special file. These names count as well, or a lockfile that is too large would look like no lockfile. Files inside the excluded folders or an unreadable folder are not listed.
+- The sandbox names every file it leaves out: too large, binary, unreadable, a link or a special file. These names count as well, or a lockfile that is too large would look like no lockfile. Files inside the excluded folders or an unreadable folder are not listed, and neither are `.DS_Store` and a file called `.git`.
 - A `package.json` without dependencies is not a gap, and neither is an old lockfile beside it. One that is broken or missing from the copy counts as one with dependencies.
 
 The osv-scanner adapter lists npm, and no adapter lists another ecosystem.
@@ -156,7 +209,15 @@ With an identity it covers only tool, path and identity, so a reordered lockfile
 One tool can take at most 50 points from a category, so a long list from one tool cannot hide what another one found.
 A finding counts for its first source.
 The light reads the findings and not the score, so the limit never changes it.
+The overall score is the lowest score of the checked categories, and `null` when none was checked.
 The weights in `packages/core/src/scoring.ts` are a first guess and not calibrated.
+
+**Versions.** A result has a `fingerprintVersion` and a `scoringVersion`.
+Raise `FINGERPRINT_VERSION` or `SCORING_VERSION` in `core` when the same input could get another fingerprint, score or light.
+A test pins the values of fixed samples, so a change of these values fails it.
+
+**Two texts.** Every finding has `titleTh` and `impactTh`, which can name a package, and `genericTitleTh` and `genericImpactTh`, which name nothing from the scanned code.
+The simple report shows only the generic ones.
 
 ## Known limits
 
@@ -164,6 +225,7 @@ The limits of the dependency scan are in [`design/engine.md`](design/engine.md#k
 
 - gitleaks 8.30.1 skips some files by name, for example lock files, `*.svg` and names that contain `.br`. The stage then says how many bytes were skipped, but not which files.
 - gitleaks 8.30.1 has no rule for the newer Supabase secret keys or for passwords inside database URLs.
+- Data in a zip that its central directory does not list is neither scanned nor reported.
 - Files in UTF-16 are copied, but gitleaks does not match secrets in them.
 - When the first of two identical lines is fixed, the second one takes over its fingerprint.
 - The amd64 image does not run under QEMU on Apple silicon, because Bun crashes there. Use Rosetta or an amd64 machine.

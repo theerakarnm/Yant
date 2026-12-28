@@ -37,21 +37,23 @@ Every step also needs this:
 - [x] A missing database gives a `failed` stage with a `coverageNote`, never a clean result.
 - [x] A test shows that files in the scanned repo cannot switch the scanner off.
 - [x] The result records the date of the database.
-- [ ] The scheduled workflow has built and tested the image with a new database. GitHub runs it only from the default branch, and it publishes nothing, because Q19 belongs to step 3.
+- [ ] The scheduled workflow has built and tested the image with a new database. GitHub runs it only from the default branch, and it publishes nothing, because the project does not publish images.
 
 ## 3. Safe zip intake, `buildReportModel`, contract freeze, first package release
 
 **Goal:** give hosts a stable interface to build on.
 
-**Depends on:** step 2, and answers to Q2, Q4, Q5, Q6, Q13, Q19, Q21 and Q22.
+**Depends on:** step 2, and answers to Q2, Q4, Q5, Q6, Q13, Q19, Q21 and Q22, which are [answered](engine.md#answered-questions).
 
 **Done when:**
 
-- [ ] Archives with a path outside the target, a link, too many files or too much data are rejected, each with a test.
-- [ ] A directory and a zip of the same files give the same `contentHash`.
-- [ ] Tests show that the `basic` report model contains no location, evidence or fix, and that `light: null` is kept.
+- [x] Archives with a path outside the target, too many files or too much data are rejected, each with a test.
+- [x] A link in an archive is left out with a note and never written, as in a directory.
+- [x] A directory and a zip of the same files give the same `contentHash`.
+- [x] Tests show that the `simple` report model contains no location, evidence or fix, and that `light: null` is kept.
 - [ ] Q2, Q4, Q5 and Q6 are settled in the schemas, or the design says which later version settles them.
 - [ ] CI fails when a frozen v1 schema changes.
+      Today it fails when a schema file does not match its source or when a golden sample breaks, which does not catch every change.
 - [ ] A license is chosen, and the packages install from the registry in an empty project.
 
 ## 4. Golden fixtures, then Semgrep rules and quick config checks
