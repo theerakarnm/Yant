@@ -24,6 +24,7 @@
       },
       "devDependencies": {
         "@yant/contracts": "workspace:*",
+        "@yant/report": "workspace:*",
       },
     },
     "apps/runner": {
