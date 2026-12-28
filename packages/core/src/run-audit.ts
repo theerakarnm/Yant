@@ -19,7 +19,7 @@ import { SCORING_VERSION, scoreFindings } from "./scoring.ts";
 import { detectStack } from "./stack.ts";
 
 /** A test keeps this equal to the package version. */
-export const ENGINE_VERSION = "0.0.0";
+export const ENGINE_VERSION = "0.1.0";
 
 const ECOSYSTEM_LABELS: Record<Ecosystem, string> = {
   npm: "npm",

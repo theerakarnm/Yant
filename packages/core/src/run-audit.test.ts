@@ -986,7 +986,7 @@ test("a whole result, value by value", async () => {
     jobId,
     projectLabel: "ร้านค้า",
     tier: "basic",
-    engineVersion: "0.0.0",
+    engineVersion: "0.1.0",
     fingerprintVersion: 1,
     scoringVersion: 1,
     contentHash: "0".repeat(64),
@@ -1003,7 +1003,7 @@ test("a whole result, value by value", async () => {
       },
       {
         stage: "B2.dependencies.go",
-        toolVersion: "0.0.0",
+        toolVersion: "0.1.0",
         status: "skipped",
         durationMs: 0,
         costUsd: 0,

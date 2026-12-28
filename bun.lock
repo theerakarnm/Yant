@@ -13,7 +13,7 @@
     },
     "apps/cli": {
       "name": "yant",
-      "version": "0.0.0",
+      "version": "0.1.0",
       "bin": {
         "yant": "./src/main.ts",
       },
@@ -29,7 +29,7 @@
     },
     "apps/runner": {
       "name": "yant-runner",
-      "version": "0.0.0",
+      "version": "0.1.0",
       "bin": {
         "yant-runner": "./src/main.ts",
       },
@@ -68,14 +68,14 @@
     },
     "packages/contracts": {
       "name": "@yant/contracts",
-      "version": "0.0.0",
+      "version": "0.1.0",
       "dependencies": {
         "zod": "^4.5.0",
       },
     },
     "packages/core": {
       "name": "@yant/core",
-      "version": "0.0.0",
+      "version": "0.1.0",
       "dependencies": {
         "@yant/contracts": "workspace:*",
         "zod": "^4.3.6",
@@ -83,14 +83,14 @@
     },
     "packages/report": {
       "name": "@yant/report",
-      "version": "0.0.0",
+      "version": "0.1.0",
       "dependencies": {
         "@yant/contracts": "workspace:*",
       },
     },
     "packages/sandbox": {
       "name": "@yant/sandbox",
-      "version": "0.0.0",
+      "version": "0.1.0",
       "dependencies": {
         "@yant/contracts": "workspace:*",
         "@yant/core": "workspace:*",
@@ -103,14 +103,14 @@
     },
     "packages/scanners/gitleaks": {
       "name": "@yant/scanner-gitleaks",
-      "version": "0.0.0",
+      "version": "0.1.0",
       "dependencies": {
         "@yant/core": "workspace:*",
       },
     },
     "packages/scanners/osv": {
       "name": "@yant/scanner-osv",
-      "version": "0.0.0",
+      "version": "0.1.0",
       "dependencies": {
         "@yant/core": "workspace:*",
         "zod": "^4.3.6",
