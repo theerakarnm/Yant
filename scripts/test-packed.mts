@@ -13,7 +13,7 @@ import { buildReportModel } from "../packages/report/src/index.ts";
 import { npm } from "./npm.mts";
 import { packPackages } from "./pack-packages.mts";
 import { expectedFiles, fileListProblems, forbiddenText } from "./packed-files.mts";
-import { publishedPackages, tarballName } from "./published-packages.mts";
+import { publishedPackages, tarballsIn } from "./published-packages.mts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const samples = `${root}/packages/contracts/samples/v1/valid`;
@@ -36,35 +36,31 @@ try {
 function checkTarballs(folder: string): string[] {
   const again = join(temp, "again");
   packPackages(again);
-  const names = readdirSync(again).sort();
-  same("the files in the folder", readdirSync(folder).sort(), names);
-  for (const name of names) {
-    if (!readFileSync(join(again, name)).equals(readFileSync(join(folder, name))))
-      fail(`${name} differs from a second pack of the same build`);
+  const tarballs = tarballsIn(folder);
+  const repacked = tarballsIn(again);
+  for (const [index, { name, path }] of tarballs.entries()) {
+    if (!readFileSync(path).equals(readFileSync(repacked[index]?.path ?? "")))
+      fail(`the tarball of ${name} differs from a second pack of the same build`);
   }
   console.log("AC-17: packing twice gives the same bytes");
 
   const unpacked = join(temp, "unpacked");
-  const tarballs: string[] = [];
-  for (const { dir, name } of publishedPackages) {
-    const { version } = JSON.parse(readFileSync(`${root}/${dir}/package.json`, "utf8"));
-    const tarball = join(folder, tarballName(name, version));
-    tarballs.push(tarball);
-
-    const listed = run(["tar", "-tzf", tarball]).stdout.trim().split("\n");
+  for (const { dir, name, version, path } of tarballs) {
+    const listed = run(["tar", "-tzf", path]).stdout.trim().split("\n");
     const schemas = dir === "packages/contracts" ? readdirSync(`${root}/${dir}/schemas`) : [];
     const expected = expectedFiles(readdirSync(`${root}/${dir}/src`), schemas);
-    const problems = fileListProblems(
-      listed.map((path) => path.replace(/^package\//, "")),
+    const wrongFiles = fileListProblems(
+      listed.map((file) => file.replace(/^package\//, "")),
       expected,
     );
+    if (wrongFiles.length > 0) fail(`${name}: ${wrongFiles.join(", ")}`);
 
     const target = join(unpacked, dir);
     mkdirSync(target, { recursive: true });
-    run(["tar", "-xzf", tarball, "-C", target]);
+    run(["tar", "-xzf", path, "-C", target]);
     const files = new Map(expected.map((file) => [file, readFileSync(join(target, "package", file), "utf8")]));
-    problems.push(...forbiddenText(files));
-    if (problems.length > 0) fail(`${name}: ${problems.join(", ")}`);
+    const wrongText = forbiddenText(files);
+    if (wrongText.length > 0) fail(`${name}: ${wrongText.join(", ")}`);
 
     const manifest = JSON.parse(files.get("package.json") ?? "");
     same(`the fields of ${name}`, Object.keys(manifest).sort(), [
@@ -84,7 +80,7 @@ function checkTarballs(folder: string): string[] {
     );
   }
   checkSecrets(unpacked);
-  return tarballs;
+  return tarballs.map(({ path }) => path);
 }
 
 function checkSecrets(folder: string): void {
