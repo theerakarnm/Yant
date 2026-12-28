@@ -1,0 +1,80 @@
+{
+  "schemaVersion": 1,
+  "kind": "report-model",
+  "tier": "full",
+  "cover": {
+    "auditedAt": "2026-01-05T08:01:30.500Z",
+    "light": null,
+    "contentHash": "3333333333333333333333333333333333333333333333333333333333333333"
+  },
+  "summary": {
+    "score": null,
+    "bySeverity": {
+      "critical": 0,
+      "high": 0,
+      "medium": 0,
+      "low": 0,
+      "info": 0
+    },
+    "categories": [
+      {
+        "category": "security",
+        "assessed": false,
+        "openFindings": null,
+        "score": null
+      },
+      {
+        "category": "performance",
+        "assessed": false,
+        "openFindings": null,
+        "score": null
+      },
+      {
+        "category": "quality",
+        "assessed": false,
+        "openFindings": null,
+        "score": null
+      },
+      {
+        "category": "readiness",
+        "assessed": false,
+        "openFindings": null,
+        "score": null
+      }
+    ]
+  },
+  "findings": [],
+  "scope": {
+    "method": "automated-static-scan",
+    "complete": false,
+    "gaps": {
+      "failed": 1,
+      "timeout": 1,
+      "skipped": 1,
+      "partial": 0
+    },
+    "engineVersion": "0.1.0",
+    "fingerprintVersion": 1,
+    "scoringVersion": 1,
+    "tools": [
+      {
+        "stage": "B2.osv",
+        "toolVersion": "2.8.1",
+        "status": "failed",
+        "dataPublishedAt": "2026-01-04T00:00:00Z"
+      },
+      {
+        "stage": "B2.sample-skipped",
+        "toolVersion": "1.0.0",
+        "status": "skipped",
+        "coverageNote": "The data this tool needs is not installed."
+      },
+      {
+        "stage": "B2.sample-timeout",
+        "toolVersion": "1.0.0",
+        "status": "timeout",
+        "coverageNote": "The tool did not finish in time."
+      }
+    ]
+  }
+}

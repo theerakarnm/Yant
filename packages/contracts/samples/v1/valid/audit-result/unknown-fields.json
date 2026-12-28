@@ -1,0 +1,174 @@
+{
+  "schemaVersion": 1,
+  "kind": "audit-result",
+  "jobId": "00000000-0000-4000-8000-000000000006",
+  "projectLabel": "ร้านค้าตัวอย่าง",
+  "tier": "full",
+  "engineVersion": "0.1.0",
+  "fingerprintVersion": 1,
+  "scoringVersion": 1,
+  "contentHash": "6666666666666666666666666666666666666666666666666666666666666666",
+  "stack": {
+    "languages": ["typescript"],
+    "frameworks": [],
+    "databases": [],
+    "authProviders": [],
+    "deployTargets": [],
+    "hasDocker": false,
+    "addedLater": "x"
+  },
+  "stages": [
+    {
+      "stage": "B2.osv",
+      "toolVersion": "2.8.1",
+      "durationMs": 1830,
+      "costUsd": 0,
+      "dataPublishedAt": "2026-01-04T00:00:00Z",
+      "status": "ok",
+      "coverageNote": "1 file without a readable lockfile.",
+      "addedLater": "x"
+    },
+    {
+      "stage": "B2.sample-failed",
+      "toolVersion": "2.8.1",
+      "durationMs": 1830,
+      "costUsd": 0,
+      "dataPublishedAt": "2026-01-04T00:00:00Z",
+      "status": "failed",
+      "coverageNote": "The tool ended with an error.",
+      "addedLater": "x"
+    }
+  ],
+  "evidence": [
+    {
+      "id": "evidence-1",
+      "tool": "sample-tool",
+      "ruleId": "sample-rule-1",
+      "location": {
+        "path": "src/orders.ts",
+        "startLine": 40,
+        "endLine": 41,
+        "addedLater": "x"
+      },
+      "addedLater": "x"
+    },
+    {
+      "id": "evidence-2",
+      "tool": "sample-tool",
+      "ruleId": "sample-rule-2",
+      "location": {
+        "path": "src/a..b/list.ts",
+        "startLine": 1,
+        "endLine": 1,
+        "addedLater": "x"
+      },
+      "addedLater": "x"
+    }
+  ],
+  "findings": [
+    {
+      "id": "finding-1",
+      "jobId": "00000000-0000-4000-8000-000000000006",
+      "fingerprint": "fingerprint-1",
+      "category": "security",
+      "severity": "critical",
+      "confidence": "high",
+      "sources": [
+        {
+          "tool": "sample-tool",
+          "ruleId": "sample-rule-1",
+          "addedLater": "x"
+        }
+      ],
+      "location": {
+        "path": "src/orders.ts",
+        "startLine": 40,
+        "endLine": 41,
+        "addedLater": "x"
+      },
+      "status": "false_positive",
+      "triagedBy": "human",
+      "evidenceIds": ["evidence-1"],
+      "titleTh": "หัวข้อตัวอย่าง",
+      "impactTh": "ผลกระทบตัวอย่าง",
+      "genericTitleTh": "หัวข้อทั่วไป",
+      "genericImpactTh": "ผลกระทบทั่วไป",
+      "cwe": "CWE-639",
+      "asvs": ["V8.2.1"],
+      "codeEvidence": {
+        "path": "src/orders.ts",
+        "startLine": 40,
+        "endLine": 41,
+        "text": "const orders = await listOrders();\nreturn orders;",
+        "addedLater": "x"
+      },
+      "package": {
+        "ecosystem": "npm",
+        "name": "yant-sample-one",
+        "version": "1.4.0",
+        "fixedVersion": "1.4.2",
+        "cves": ["CVE-0000-0001"],
+        "developmentOnly": false,
+        "addedLater": "x"
+      },
+      "fix": {
+        "summaryTh": "แก้ตามขั้นตอนนี้",
+        "stepsTh": ["ขั้นตอนที่หนึ่ง", "ขั้นตอนที่สอง"],
+        "effort": "S",
+        "addedLater": "x"
+      },
+      "addedLater": "x"
+    },
+    {
+      "id": "finding-2",
+      "jobId": "00000000-0000-4000-8000-000000000006",
+      "fingerprint": "fingerprint-2",
+      "category": "performance",
+      "severity": "high",
+      "confidence": "medium",
+      "sources": [
+        {
+          "tool": "sample-tool",
+          "ruleId": "sample-rule-2",
+          "addedLater": "x"
+        }
+      ],
+      "location": {
+        "path": "src/a..b/list.ts",
+        "startLine": 1,
+        "endLine": 1,
+        "addedLater": "x"
+      },
+      "status": "open",
+      "triagedBy": "ai",
+      "evidenceIds": ["evidence-2"],
+      "titleTh": "หัวข้อตัวอย่าง",
+      "impactTh": "ผลกระทบตัวอย่าง",
+      "genericTitleTh": "หัวข้อทั่วไป",
+      "genericImpactTh": "ผลกระทบทั่วไป",
+      "fix": {
+        "summaryTh": "แก้ตามขั้นตอนนี้",
+        "stepsTh": ["ขั้นตอนที่หนึ่ง", "ขั้นตอนที่สอง"],
+        "effort": "M",
+        "addedLater": "x"
+      },
+      "addedLater": "x"
+    }
+  ],
+  "score": {
+    "categories": {
+      "security": 100,
+      "performance": 88,
+      "quality": null,
+      "readiness": null,
+      "addedLater": "x"
+    },
+    "overall": 88,
+    "light": "amber",
+    "complete": false,
+    "addedLater": "x"
+  },
+  "startedAt": "2026-01-05T08:00:00.000Z",
+  "finishedAt": "2026-01-05T08:01:30.500Z",
+  "addedLater": "x"
+}

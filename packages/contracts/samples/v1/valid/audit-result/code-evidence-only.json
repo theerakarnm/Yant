@@ -1,0 +1,75 @@
+{
+  "schemaVersion": 1,
+  "kind": "audit-result",
+  "jobId": "00000000-0000-4000-8000-000000000004",
+  "tier": "full",
+  "engineVersion": "0.1.0",
+  "fingerprintVersion": 1,
+  "scoringVersion": 1,
+  "contentHash": "4444444444444444444444444444444444444444444444444444444444444444",
+  "stack": {
+    "languages": ["typescript"],
+    "frameworks": [],
+    "databases": [],
+    "authProviders": [],
+    "deployTargets": [],
+    "hasDocker": false
+  },
+  "stages": [
+    {
+      "stage": "B3.sample-review",
+      "toolVersion": "1.0.0",
+      "durationMs": 9000,
+      "costUsd": 0.02,
+      "status": "ok"
+    }
+  ],
+  "evidence": [],
+  "findings": [
+    {
+      "id": "finding-1",
+      "jobId": "00000000-0000-4000-8000-000000000004",
+      "fingerprint": "fingerprint-1",
+      "category": "security",
+      "severity": "high",
+      "confidence": "high",
+      "sources": [
+        {
+          "tool": "sample-review",
+          "ruleId": "missing-owner-check"
+        }
+      ],
+      "location": {
+        "path": "src/orders.ts",
+        "startLine": 40,
+        "endLine": 41
+      },
+      "status": "open",
+      "triagedBy": "ai",
+      "evidenceIds": [],
+      "titleTh": "หัวข้อตัวอย่าง",
+      "impactTh": "ผลกระทบตัวอย่าง",
+      "genericTitleTh": "หัวข้อทั่วไป",
+      "genericImpactTh": "ผลกระทบทั่วไป",
+      "codeEvidence": {
+        "path": "src/orders.ts",
+        "startLine": 40,
+        "endLine": 41,
+        "text": "const orders = await listOrders();\nreturn orders;"
+      }
+    }
+  ],
+  "score": {
+    "categories": {
+      "security": 80,
+      "performance": null,
+      "quality": null,
+      "readiness": null
+    },
+    "overall": 80,
+    "light": "amber",
+    "complete": true
+  },
+  "startedAt": "2026-01-05T08:00:00.000Z",
+  "finishedAt": "2026-01-05T08:01:30.500Z"
+}

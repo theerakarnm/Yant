@@ -1,0 +1,237 @@
+{
+  "schemaVersion": 1,
+  "kind": "report-model",
+  "tier": "full",
+  "cover": {
+    "projectLabel": "ร้านค้าตัวอย่าง",
+    "auditedAt": "2026-01-05T08:01:30.500Z",
+    "light": "amber",
+    "contentHash": "5555555555555555555555555555555555555555555555555555555555555555"
+  },
+  "summary": {
+    "score": 88,
+    "bySeverity": {
+      "critical": 0,
+      "high": 1,
+      "medium": 0,
+      "low": 0,
+      "info": 1
+    },
+    "categories": [
+      {
+        "category": "security",
+        "assessed": true,
+        "openFindings": 0,
+        "score": 100
+      },
+      {
+        "category": "performance",
+        "assessed": true,
+        "openFindings": 1,
+        "score": 88
+      },
+      {
+        "category": "quality",
+        "assessed": true,
+        "openFindings": 0,
+        "score": 100
+      },
+      {
+        "category": "readiness",
+        "assessed": true,
+        "openFindings": 1,
+        "score": 100
+      }
+    ]
+  },
+  "findings": [
+    {
+      "fingerprint": "fingerprint-1",
+      "category": "security",
+      "severity": "critical",
+      "confidence": "high",
+      "status": "false_positive",
+      "titleTh": "หัวข้อตัวอย่าง",
+      "impactTh": "ผลกระทบตัวอย่าง",
+      "location": {
+        "path": "src/orders.ts",
+        "startLine": 40,
+        "endLine": 41
+      },
+      "evidence": [
+        {
+          "tool": "sample-tool",
+          "ruleId": "sample-rule-1",
+          "location": {
+            "path": "src/orders.ts",
+            "startLine": 40,
+            "endLine": 41
+          }
+        }
+      ],
+      "package": {
+        "ecosystem": "npm",
+        "name": "yant-sample-one",
+        "version": "1.4.0",
+        "fixedVersion": "1.4.2",
+        "cves": ["CVE-0000-0001"],
+        "developmentOnly": false
+      },
+      "cwe": "CWE-639",
+      "fix": {
+        "summaryTh": "แก้ตามขั้นตอนนี้",
+        "stepsTh": ["ขั้นตอนที่หนึ่ง", "ขั้นตอนที่สอง"],
+        "effort": "S"
+      }
+    },
+    {
+      "fingerprint": "fingerprint-2",
+      "category": "performance",
+      "severity": "high",
+      "confidence": "medium",
+      "status": "open",
+      "titleTh": "หัวข้อตัวอย่าง",
+      "impactTh": "ผลกระทบตัวอย่าง",
+      "location": {
+        "path": "src/a..b/list.ts",
+        "startLine": 1,
+        "endLine": 1
+      },
+      "evidence": [
+        {
+          "tool": "sample-tool",
+          "ruleId": "sample-rule-2",
+          "location": {
+            "path": "src/a..b/list.ts",
+            "startLine": 1,
+            "endLine": 1
+          }
+        }
+      ],
+      "fix": {
+        "summaryTh": "แก้ตามขั้นตอนนี้",
+        "stepsTh": ["ขั้นตอนที่หนึ่ง", "ขั้นตอนที่สอง"],
+        "effort": "M"
+      }
+    },
+    {
+      "fingerprint": "fingerprint-3",
+      "category": "quality",
+      "severity": "medium",
+      "confidence": "low",
+      "status": "needs_review",
+      "titleTh": "หัวข้อตัวอย่าง",
+      "impactTh": "ผลกระทบตัวอย่าง",
+      "location": {
+        "path": "odd\\name\\u{000A}with a newline.ts"
+      },
+      "evidence": [
+        {
+          "tool": "sample-tool",
+          "ruleId": "sample-rule-3",
+          "location": {
+            "path": "odd\\name\\u{000A}with a newline.ts"
+          }
+        }
+      ],
+      "fix": {
+        "summaryTh": "แก้ตามขั้นตอนนี้",
+        "stepsTh": ["ขั้นตอนที่หนึ่ง", "ขั้นตอนที่สอง"],
+        "effort": "L"
+      }
+    },
+    {
+      "fingerprint": "fingerprint-4",
+      "category": "readiness",
+      "severity": "low",
+      "confidence": "high",
+      "status": "fixed",
+      "titleTh": "หัวข้อตัวอย่าง",
+      "impactTh": "ผลกระทบตัวอย่าง",
+      "location": {
+        "path": "เอกสาร/อ่านก่อน.md"
+      },
+      "evidence": [
+        {
+          "tool": "sample-tool",
+          "ruleId": "sample-rule-4",
+          "location": {
+            "path": "เอกสาร/อ่านก่อน.md"
+          }
+        }
+      ],
+      "fix": {
+        "summaryTh": "แก้ตามขั้นตอนนี้",
+        "stepsTh": ["ขั้นตอนที่หนึ่ง", "ขั้นตอนที่สอง"],
+        "effort": "S"
+      }
+    },
+    {
+      "fingerprint": "fingerprint-5",
+      "category": "readiness",
+      "severity": "info",
+      "confidence": "low",
+      "status": "open",
+      "titleTh": "หัวข้อตัวอย่าง",
+      "impactTh": "ผลกระทบตัวอย่าง",
+      "location": {
+        "path": "."
+      },
+      "evidence": [
+        {
+          "tool": "sample-tool",
+          "ruleId": "sample-rule-5",
+          "location": {
+            "path": "."
+          }
+        }
+      ],
+      "fix": {
+        "summaryTh": "แก้ตามขั้นตอนนี้",
+        "stepsTh": [],
+        "effort": "S"
+      }
+    }
+  ],
+  "scope": {
+    "method": "automated-static-scan",
+    "complete": false,
+    "gaps": {
+      "failed": 1,
+      "timeout": 1,
+      "skipped": 1,
+      "partial": 1
+    },
+    "engineVersion": "0.1.0",
+    "fingerprintVersion": 1,
+    "scoringVersion": 1,
+    "tools": [
+      {
+        "stage": "B2.osv",
+        "toolVersion": "2.8.1",
+        "status": "ok",
+        "dataPublishedAt": "2026-01-04T00:00:00Z",
+        "coverageNote": "1 file without a readable lockfile."
+      },
+      {
+        "stage": "B2.sample-failed",
+        "toolVersion": "2.8.1",
+        "status": "failed",
+        "dataPublishedAt": "2026-01-04T00:00:00Z",
+        "coverageNote": "The tool ended with an error."
+      },
+      {
+        "stage": "B2.sample-skipped",
+        "toolVersion": "8.30.1",
+        "status": "skipped",
+        "coverageNote": "The tool is not installed."
+      },
+      {
+        "stage": "B2.sample-timeout",
+        "toolVersion": "8.30.1",
+        "status": "timeout",
+        "coverageNote": "The tool did not finish in time."
+      }
+    ]
+  }
+}

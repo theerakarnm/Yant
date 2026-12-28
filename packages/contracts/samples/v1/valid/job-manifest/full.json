@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "jobId": "00000000-0000-4000-8000-000000000022",
+  "tier": "full",
+  "stage": "ai-pass",
+  "model": "sample-vendor/sample-model",
+  "inputKey": "inputs/sample.zip",
+  "outputKey": "outputs/sample.json",
+  "budget": {
+    "maxMinutes": 7.5,
+    "maxUsd": 0
+  },
+  "limits": {
+    "maxArchiveBytes": 1000000,
+    "maxEntries": 2000,
+    "maxFiles": 1000,
+    "maxTotalBytes": 5000000,
+    "maxFileBytes": 200000,
+    "maxPathBytes": 512,
+    "maxPathDepth": 16,
+    "maxExtractSeconds": 30
+  },
+  "projectLabel": "ร้านค้าตัวอย่าง"
+}
