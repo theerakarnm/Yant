@@ -163,6 +163,8 @@ async function* readDirectory(archive: ArchiveReader, end: ArchiveEnd): AsyncGen
     }
     yield { entry, recordStart };
   }
+  // More entries than the end record counts are files that another reader would see.
+  if (Number(zip.readEntryCursor) !== end.directoryEnd) throw new RejectedInputError("zip_inconsistent");
 }
 
 /** Nothing has to be closed: the caller owns the file, and `ArchiveReader` holds nothing else. */
