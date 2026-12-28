@@ -1,7 +1,8 @@
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { jobOutputV1Schema } from "@yant/contracts";
+import { INTAKE_LIMITS } from "@yant/sandbox";
 import {
   comparable,
   fakeGithubToken,
@@ -97,6 +98,84 @@ test("a failure that cannot be written is an engine error", async () => {
   expect({ exitCode, stdout }).toEqual({ exitCode: 2, stdout: "" });
   expect(stderr).toStartWith("yant-runner: engine error: ");
   expect(snapshot(store)).toEqual(before);
+});
+
+describe("AC-19: limits of a job", () => {
+  test.each([
+    ["a directory", "input"],
+    ["a zip", "input.zip"],
+  ])("a lower number of files applies to %s", async (_name, inputKey) => {
+    const { args, output } = makeZipStore({ manifest: { inputKey, limits: { maxFiles: 2 } } });
+    const { exitCode, stderr } = await runRunner(args);
+    expect(exitCode, stderr).toBe(3);
+    const failure = readFailure(output);
+    expect(failure).toMatchObject({ code: "input_too_many_files", limit: { name: "maxFiles", max: 2 } });
+    expect(failure.message).toBe("The project has more than 2 files.");
+  });
+
+  test.each([
+    ["maxArchiveBytes", "zip_too_large"],
+    ["maxEntries", "zip_too_many_entries"],
+    ["maxTotalBytes", "input_too_large"],
+    ["maxPathBytes", "zip_path_too_long"],
+    ["maxPathDepth", "zip_path_too_long"],
+  ])("a lower %s applies", async (name, code) => {
+    const { args, output } = makeZipStore({ manifest: { limits: { [name]: 1 } } });
+    expect((await runRunner(args)).exitCode).toBe(3);
+    expect(readJson(output)).toMatchObject({ code, limit: { name, max: 1 } });
+  });
+
+  test("a lower maxFileBytes leaves files out with a note", async () => {
+    const { args, output } = makeZipStore({ manifest: { limits: { maxFileBytes: 150 } } });
+    expect((await runRunner(args)).exitCode).toBe(0);
+    expect(readResult(output).stages[0]?.coverageNote).toContain("over 150 bytes");
+  });
+
+  test("the defaults themselves are allowed", async () => {
+    const { args, output } = makeZipStore({ manifest: { limits: INTAKE_LIMITS } });
+    const { exitCode, stderr } = await runRunner(args);
+    expect(exitCode, stderr).toBe(0);
+    expect(readResult(output).kind).toBe("audit-result");
+  });
+
+  const names = Object.entries(INTAKE_LIMITS).map(([name, max]) => [name, max] as const);
+  test.each(names)("%s above the default is an invalid manifest", async (name, max) => {
+    // The input is missing, so the message shows that the limits are checked before anybody looks at it.
+    const { store, args } = makeZipStore({ manifest: { inputKey: "nothing", limits: { [name]: max + 1 } } });
+    const before = snapshot(store);
+    const { exitCode, stdout, stderr } = await runRunner(args);
+    expect({ exitCode, stdout, stderr }).toEqual({
+      exitCode: 2,
+      stdout: "",
+      stderr: `yant-runner: the manifest is not a valid JobManifestV1 (limits.${name}: too_big)\n`,
+    });
+    expect(snapshot(store)).toEqual(before);
+  });
+
+  const marker = "hunter-marker";
+  test.each<[string, unknown, string]>([
+    ["an unknown key", { [marker]: 1 }, "limits: unrecognized_keys"],
+    ["no object", [marker], "limits: invalid_type"],
+    ["null", null, "limits: invalid_type"],
+    ["a text as a number", { maxFiles: marker }, "limits.maxFiles: invalid_type"],
+    ["zero", { maxFiles: 0 }, "limits.maxFiles: too_small"],
+    ["a negative number", { maxFiles: -1 }, "limits.maxFiles: too_small"],
+    ["half a file", { maxFiles: 1.5 }, "limits.maxFiles: invalid_type"],
+    ["null for one limit", { maxFiles: null }, "limits.maxFiles: invalid_type"],
+    [
+      "two limits above the default",
+      { maxFiles: 1e6, maxPathDepth: 65 },
+      "maxFiles: too_big; limits.maxPathDepth: too_big",
+    ],
+  ])("%s is an invalid manifest", async (_name, limits, message) => {
+    const { store, args } = makeZipStore({ manifest: { limits } });
+    const before = snapshot(store);
+    const { exitCode, stdout, stderr } = await runRunner(args);
+    expect({ exitCode, stdout }).toEqual({ exitCode: 2, stdout: "" });
+    expect(stderr).toContain(message);
+    expect(stderr).not.toContain(marker);
+    expect(snapshot(store)).toEqual(before);
+  });
 });
 
 test("no scan above left a copy behind", () => {
