@@ -73,6 +73,8 @@ export const ruleMetaSchema = foundFields
     confidence: true,
     titleTh: true,
     impactTh: true,
+    genericTitleTh: true,
+    genericImpactTh: true,
     cwe: true,
   })
   // `.strict()` does not reach nested objects, and the package of a finding ignores unknown keys.

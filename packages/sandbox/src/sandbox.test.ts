@@ -315,7 +315,15 @@ describe("auditDirectory", () => {
       exitCodes: { 0: { read: true } },
     }),
     toSarif: (output) => JSON.parse(output.report),
-    describe: () => ({ category: "security", severity: "low", confidence: "high", titleTh: "ก", impactTh: "ข" }),
+    describe: () => ({
+      category: "security",
+      severity: "low",
+      confidence: "high",
+      titleTh: "ก",
+      impactTh: "ข",
+      genericTitleTh: "ก",
+      genericImpactTh: "ข",
+    }),
   });
   const audit = async (dataRoot: string, adapter = tool()) =>
     auditDirectory(await makeRepo({ "a.ts": "a" }), {

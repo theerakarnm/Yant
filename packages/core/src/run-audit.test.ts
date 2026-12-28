@@ -68,6 +68,8 @@ function adapter(id = "tool-a", patch: Partial<ScannerAdapter> = {}, meta: Parti
       confidence: "high",
       titleTh: "หัวข้อ",
       impactTh: "ผลกระทบ",
+      genericTitleTh: "หัวข้อทั่วไป",
+      genericImpactTh: "ผลกระทบทั่วไป",
       ...meta,
     }),
     ...patch,
@@ -277,6 +279,8 @@ describe("the adapter interface", () => {
       confidence: "high",
       titleTh: `title of ${ruleId}`,
       impactTh: `impact of ${ruleId}`,
+      genericTitleTh: `generic title of ${ruleId}`,
+      genericImpactTh: `generic impact of ${ruleId}`,
       package: packageOf(ruleId),
     });
     const hits: Hit[] = [{ at: [1, 1, 1, 9] }, { rule: "rule-b", at: [1, 1, 1, 9] }];
@@ -513,6 +517,10 @@ describe("bad adapter output fails one stage only", () => {
     ["a package that is null", { package: null }],
     ["an empty title", { titleTh: "" }],
     ["an empty impact", { impactTh: "" }],
+    ["no generic title", { genericTitleTh: undefined }],
+    ["an empty generic title", { genericTitleTh: "" }],
+    ["no generic impact", { genericImpactTh: undefined }],
+    ["an empty generic impact", { genericImpactTh: "" }],
     ["a malformed CWE", { cwe: "798" }],
     ["an unknown severity", { severity: "urgent" }],
     ["its own fingerprint", { fingerprint: "forged" }],
@@ -717,6 +725,8 @@ describe("results with an identity", () => {
     confidence: properties.unsure ? "medium" : "high",
     titleTh: `title of ${ruleId}`,
     impactTh: `impact of ${ruleId}`,
+    genericTitleTh: `generic title of ${ruleId}`,
+    genericImpactTh: `generic impact of ${ruleId}`,
     cwe: "CWE-1395",
     package: packageOf(ruleId),
   });
@@ -925,6 +935,140 @@ test("AC-26: fixed samples keep their fingerprints and scores", async () => {
   ]);
   expect(score.categories).toEqual({ security: 52, performance: null, quality: 94, readiness: null });
   expect(score.light).toBe("amber");
+});
+
+test("AC-26: the label and the generic texts change no fingerprint", async () => {
+  const fingerprints = async (label: object, meta: Partial<RuleMeta>) => {
+    const hits: Hit[] = [{ rule: "rule-b", path: "src/ข้อมูล.ts", at: [2, 1, 2, 9] }, { identity: "npm:a@1" }];
+    const { ports } = setup({ "tool-a": [report(sarif(...hits))] }, { "a.ts": "", "src/ข้อมูล.ts": "\nkey: value" });
+    const result = await runAudit({ ...request, ...label }, [adapter("tool-a", {}, meta)], ports);
+    return result.findings.map((finding) => finding.fingerprint);
+  };
+  // The same values as in the tests above.
+  const expected = [
+    "f4a7ea46e40a1e202dd881c32b10a49aa39813690f35a6751aa528e54e8f32b9",
+    "3ead60225577024d5d911f3a8c7350ae677a8f3c3db30d7092490f3e191a1ba5",
+  ];
+  expect(await fingerprints({}, {})).toEqual(expected);
+  expect(await fingerprints({ projectLabel: "ร้านค้า" }, {})).toEqual(expected);
+  expect(await fingerprints({}, { genericTitleTh: "ก", genericImpactTh: "ข" })).toEqual(expected);
+});
+
+// The schema drops a key it does not know instead of failing, so only a comparison with every value notices a lost one.
+test("a whole result, value by value", async () => {
+  const found = { ecosystem: "npm", name: "a", version: "1", fixedVersion: "2", cves: [], developmentOnly: true };
+  const describe: ScannerAdapter["describe"] = ({ ruleId }) => ({
+    category: "security",
+    severity: ruleId === "adv-1" ? "low" : "high",
+    confidence: "high",
+    titleTh: `title of ${ruleId}`,
+    impactTh: `impact of ${ruleId}`,
+    genericTitleTh: `generic title of ${ruleId}`,
+    genericImpactTh: `generic impact of ${ruleId}`,
+    ...(ruleId === "adv-1" ? { package: found } : { cwe: "CWE-798" }),
+  });
+  const hits: Hit[] = [
+    { rule: "rule-b", path: "src/ข้อมูล.ts", at: [2, 1, 3, 9] },
+    { rule: "adv-1", path: "yarn.lock", identity: "npm:a@1" },
+  ];
+  const files = { "src/ข้อมูล.ts": "\nkey: value", "yarn.lock": "", "go.mod": "" };
+  const { ports } = setup({ "tool-a": [report(sarif(...hits))] }, files);
+  ports.scannerData = async () => ({ dir: "/data/db-a", publishedAt: "2026-01-02T03:04:05Z" });
+  const tool = adapter("tool-a", {
+    ecosystems: ["npm"],
+    dataId: "db-a",
+    coverage: () => ({ status: "ok", note: "Tool gap." }),
+    describe,
+  });
+  expect(await runAudit({ ...request, projectLabel: "ร้านค้า" }, [tool], ports)).toStrictEqual({
+    schemaVersion: 1,
+    kind: "audit-result",
+    jobId,
+    projectLabel: "ร้านค้า",
+    tier: "basic",
+    engineVersion: "0.0.0",
+    fingerprintVersion: 1,
+    scoringVersion: 1,
+    contentHash: "0".repeat(64),
+    stack: { languages: [], frameworks: [], databases: [], authProviders: [], deployTargets: [], hasDocker: false },
+    stages: [
+      {
+        stage: "B2.tool-a",
+        toolVersion: "1.2.3",
+        status: "ok",
+        durationMs: 1000,
+        costUsd: 0,
+        dataPublishedAt: "2026-01-02T03:04:05Z",
+        coverageNote: "Tool gap.",
+      },
+      {
+        stage: "B2.dependencies.go",
+        toolVersion: "0.0.0",
+        status: "skipped",
+        durationMs: 0,
+        costUsd: 0,
+        coverageNote: "พบ dependency ของ Go แต่เวอร์ชันนี้ยังไม่ตรวจ",
+      },
+    ],
+    evidence: [
+      { id: "id-1", tool: "tool-a", ruleId: "rule-b", location: { path: "src/ข้อมูล.ts", startLine: 2, endLine: 3 } },
+      { id: "id-3", tool: "tool-a", ruleId: "adv-1", location: { path: "yarn.lock" } },
+    ],
+    findings: [
+      {
+        id: "id-2",
+        jobId,
+        fingerprint: "3ead60225577024d5d911f3a8c7350ae677a8f3c3db30d7092490f3e191a1ba5",
+        category: "security",
+        severity: "high",
+        confidence: "high",
+        sources: [{ tool: "tool-a", ruleId: "rule-b" }],
+        location: { path: "src/ข้อมูล.ts", startLine: 2, endLine: 3 },
+        cwe: "CWE-798",
+        status: "open",
+        triagedBy: "tool",
+        titleTh: "title of rule-b",
+        impactTh: "impact of rule-b",
+        genericTitleTh: "generic title of rule-b",
+        genericImpactTh: "generic impact of rule-b",
+        evidenceIds: ["id-1"],
+      },
+      {
+        id: "id-4",
+        jobId,
+        fingerprint: "8f89c5f2e37e3ab9de9c352f1a695f24faec843e39b432e707f46816d4a3a9c4",
+        category: "security",
+        severity: "low",
+        confidence: "high",
+        sources: [{ tool: "tool-a", ruleId: "adv-1" }],
+        location: { path: "yarn.lock" },
+        package: found,
+        status: "open",
+        triagedBy: "tool",
+        titleTh: "title of adv-1",
+        impactTh: "impact of adv-1",
+        genericTitleTh: "generic title of adv-1",
+        genericImpactTh: "generic impact of adv-1",
+        evidenceIds: ["id-3"],
+      },
+    ],
+    score: {
+      categories: { security: 77, performance: null, quality: null, readiness: null },
+      overall: 77,
+      light: "amber",
+      complete: false,
+    },
+    startedAt: "1970-01-01T00:00:00.000Z",
+    finishedAt: "1970-01-01T00:00:01.000Z",
+  });
+});
+
+test("a result without a label has no key for it, and a bad label gives no result", async () => {
+  const audit = (label: object) =>
+    runAudit({ ...request, ...label }, [adapter()], setup({ "tool-a": [report(sarif())] }).ports);
+  expect(await audit({})).not.toHaveProperty("projectLabel");
+  expect(await audit({ projectLabel: "a" })).toHaveProperty("projectLabel", "a");
+  await expect(audit({ projectLabel: "a\u001b[2J" })).rejects.toThrow("projectLabel");
 });
 
 describe("dependency files", () => {

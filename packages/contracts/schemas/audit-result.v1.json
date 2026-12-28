@@ -6,6 +6,10 @@
       "type": "number",
       "const": 1
     },
+    "kind": {
+      "type": "string",
+      "const": "audit-result"
+    },
     "jobId": {
       "type": "string",
       "format": "uuid",
@@ -27,6 +31,16 @@
     "engineVersion": {
       "type": "string",
       "minLength": 1
+    },
+    "fingerprintVersion": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
+    "scoringVersion": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
     },
     "contentHash": {
       "type": "string",
@@ -438,6 +452,14 @@
                 "type": "string",
                 "minLength": 1
               },
+              "genericTitleTh": {
+                "type": "string",
+                "minLength": 1
+              },
+              "genericImpactTh": {
+                "type": "string",
+                "minLength": 1
+              },
               "fix": {
                 "type": "object",
                 "properties": {
@@ -518,6 +540,8 @@
               "triagedBy",
               "titleTh",
               "impactTh",
+              "genericTitleTh",
+              "genericImpactTh",
               "evidenceIds"
             ]
           },
@@ -711,6 +735,14 @@
                 "type": "string",
                 "minLength": 1
               },
+              "genericTitleTh": {
+                "type": "string",
+                "minLength": 1
+              },
+              "genericImpactTh": {
+                "type": "string",
+                "minLength": 1
+              },
               "fix": {
                 "type": "object",
                 "properties": {
@@ -790,6 +822,8 @@
               "triagedBy",
               "titleTh",
               "impactTh",
+              "genericTitleTh",
+              "genericImpactTh",
               "evidenceIds",
               "codeEvidence"
             ]
@@ -859,6 +893,18 @@
             "readiness"
           ]
         },
+        "overall": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 100
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "light": {
           "anyOf": [
             {
@@ -880,6 +926,7 @@
       },
       "required": [
         "categories",
+        "overall",
         "light",
         "complete"
       ]
@@ -897,9 +944,12 @@
   },
   "required": [
     "schemaVersion",
+    "kind",
     "jobId",
     "tier",
     "engineVersion",
+    "fingerprintVersion",
+    "scoringVersion",
     "contentHash",
     "stack",
     "stages",

@@ -43,11 +43,16 @@ export const scorecardSchema = z.object({
     quality: categoryScoreSchema,
     readiness: categoryScoreSchema,
   }),
+  /** The lowest score of the assessed categories. null when none was assessed. */
+  overall: categoryScoreSchema,
   /** null means the scan was incomplete and found nothing serious, so no verdict is possible. */
   light: z.enum(["red", "amber", "green"]).nullable(),
   complete: z.boolean(),
 });
 export type Scorecard = z.infer<typeof scorecardSchema>;
+
+/** Not a literal: a reader of v1 has to accept a result after the engine changed one of its rules. */
+const ruleVersionSchema = z.int().min(1);
 
 /**
  * What the engine hands to a host. Every object in it ignores unknown keys, so a host with an older schema still reads
@@ -55,11 +60,17 @@ export type Scorecard = z.infer<typeof scorecardSchema>;
  */
 export const auditResultV1Schema = z.object({
   schemaVersion: z.literal(SCHEMA_VERSION),
+  /** Tells a result from a failure, because a host finds either in the same place. */
+  kind: z.literal("audit-result"),
   jobId: z.uuid(),
   /** Copied from the manifest. */
   projectLabel: projectLabelSchema.optional(),
   tier: tierSchema,
   engineVersion: z.string().min(1),
+  /** Fingerprints of two results can be compared only when this is equal. */
+  fingerprintVersion: ruleVersionSchema,
+  /** Scores and lights of two results can be compared only when this is equal. */
+  scoringVersion: ruleVersionSchema,
   contentHash: z.string().regex(/^[0-9a-f]{64}$/),
   stack: stackProfileSchema,
   stages: z.array(stageRunSchema),
