@@ -252,7 +252,7 @@ test("AC-3: only regular private files are written, and links and special files 
       content: "s",
       central: { extra: extraField(0x000d, Buffer.alloc(12), Buffer.from("/etc/passwd")) },
     },
-    { name: "a/folder", mode: 0o040777 },
+    { name: "a/folder/", mode: 0o040777 },
   ];
   const { files, omittedFiles, coverageNote, disk } = await accept(zipOf([ok, ...entries]));
   expect(files).toEqual(["a/all", "a/setuid", "ok.ts"]);
@@ -592,7 +592,7 @@ describe("an archive that cannot be read", () => {
   test.each<[string, Uint8Array, Code]>([
     ["0 bytes", Buffer.alloc(0), "zip_empty"],
     ["no entry", writeZip([]), "zip_empty"],
-    ["only folder entries", writeZip([{ name: "a/" }, { name: "./" }, { name: "b", mode: 0o040755 }]), "zip_empty"],
+    ["only folder entries", writeZip([{ name: "a/" }, { name: "./" }, { name: "b/", mode: 0o040755 }]), "zip_empty"],
     ["one byte", Buffer.from("P"), "input_not_zip"],
     ["three bytes of a zip", whole.subarray(0, 3), "input_not_zip"],
     ["another kind of file", Buffer.from('{"a": 1}'), "input_not_zip"],
@@ -709,6 +709,82 @@ describe("an archive that contradicts itself", () => {
     ["data that runs into the directory", [{ ...b, descriptor: true, central: { compressedSize: 80 } }]],
   ])("AC-21: %s", async (_name, entries) => {
     expect((await reject(zipOf(entries))).code).toBe("zip_inconsistent");
+  });
+});
+
+describe("AC-30: a folder entry that contradicts itself", () => {
+  const FOLDER = 0o040755;
+  const token = ["gh", "p_"].join("") + crypto.randomUUID().replaceAll("-", "").padEnd(36, "0");
+  const content = `export const key = "${token}";`;
+  const saysEmpty = { local: { size: 0 }, central: { size: 0 } };
+
+  test.each<[string, ZipEntry[]]>([
+    ["folder bits on a file name", [ok, { name: "src/key.ts", mode: FOLDER, content }]],
+    [
+      "folder bits on a file name that claims to be empty",
+      [ok, { name: "src/key.ts", mode: FOLDER, content, ...saysEmpty }],
+    ],
+    ["folder bits on a file name, made by DOS", [ok, { name: "src/key.ts", mode: FOLDER, content, madeBy: 0 }]],
+    ["folder bits on an empty file name", [ok, { name: "src/key.ts", mode: FOLDER }]],
+    ["a folder name with data", [ok, { name: "src/x/", mode: FOLDER, content }]],
+    ["a folder name with stored data", [ok, { name: "src/x/", mode: FOLDER, content, method: 0 }]],
+    ["a folder name with data and a zip64 size", [ok, { name: "src/x/", mode: FOLDER, content, zip64: true }]],
+    ["a folder name with data and file bits", [ok, { name: "src/x/", content }]],
+    ["a folder name with data and link bits", [ok, { name: "src/x/", content, mode: LINK }]],
+    ["a dot with folder bits", [ok, { name: ".", mode: FOLDER, content }]],
+    ["a dot folder with data", [ok, { name: "./", mode: FOLDER, content }]],
+    ["folder bits on the name of the wrapper", [{ name: "repo", mode: FOLDER, content }, { name: "repo/a.ts" }]],
+    ["a wrapper folder with data", [{ name: "repo/", mode: FOLDER, content }, { name: "repo/a.ts" }]],
+    ["folder bits on the name of an excluded folder", [ok, { name: "dist", mode: FOLDER, content }]],
+  ])("AC-30: %s is rejected", async (_name, entries) => {
+    const { written, writeFile } = recordWrites();
+    const error = await reject(zipOf(entries), {}, { writeFile });
+    expect(error.code).toBe("zip_inconsistent");
+    expect(written).toEqual([]);
+    expect(Bun.inspect(error, { depth: 10 })).not.toContain(token);
+  });
+
+  test.each<[string, ZipEntry]>([
+    ["a stored folder entry", { name: "src/", mode: FOLDER, method: 0 }],
+    ["a folder entry of deflated empty data", { name: "src/", mode: FOLDER, method: 8 }],
+    ["a folder entry without type bits", { name: "src/", mode: 0, madeBy: 0 }],
+    ["an empty dot folder", { name: "./", mode: FOLDER }],
+    ["a plain file named dot", { name: ".", content: "x" }],
+  ])("AC-30: %s does not stop the scan", async (_name, entry) => {
+    const { files, coverageNote } = await accept(zipOf([entry, ok]));
+    expect({ files, coverageNote }).toEqual({ files: ["ok.ts"], coverageNote: undefined });
+  });
+
+  test.each<[string, ZipEntry, string]>([
+    ["folder bits on a file name", { name: "node_modules/key.ts", mode: FOLDER, content }, "node_modules"],
+    [
+      "folder bits on a file name that claims to be empty",
+      { name: "node_modules/key.ts", mode: FOLDER, content, ...saysEmpty },
+      "node_modules",
+    ],
+    ["a folder name with data", { name: "node_modules/x/", mode: FOLDER, content }, "node_modules"],
+    ["the excluded folder itself with data", { name: "node_modules/", mode: FOLDER, content }, "node_modules"],
+    ["folder bits in another excluded folder", { name: "dist/x", mode: FOLDER, content }, "dist"],
+  ])("AC-30: %s is ignored in an excluded folder", async (_name, entry, folder) => {
+    for (const prefix of ["", "repo/"]) {
+      const zip = zipOf([
+        { ...entry, name: prefix + entry.name },
+        { ...ok, name: `${prefix}ok.ts` },
+      ]);
+      const { files, coverageNote } = await accept(zip);
+      expect({ files, coverageNote }).toEqual({
+        files: ["ok.ts"],
+        coverageNote: `Not scanned: folders named ${folder}.`,
+      });
+    }
+  });
+
+  test("AC-30: the check comes after the unsafe path and before every other rule", async () => {
+    const code = async (name: string) =>
+      (await reject(zipOf([ok, { name, mode: FOLDER, content, flags: 0x1, method: 12 }]))).code;
+    expect(await code("../x/")).toBe("zip_unsafe_path");
+    expect(await code(`${"x".repeat(300)}/`)).toBe("zip_inconsistent");
+    expect(await code("ok.ts")).toBe("zip_inconsistent");
   });
 });
 
