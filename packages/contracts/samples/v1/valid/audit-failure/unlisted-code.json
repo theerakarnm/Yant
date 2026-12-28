@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "kind": "audit-failure",
+  "jobId": "00000000-0000-4000-8000-000000000013",
+  "engineVersion": "0.1.0",
+  "code": "reason_added_later_2",
+  "message": "The input was rejected.",
+  "messageTh": "ไม่รับไฟล์นี้",
+  "failedAt": "2026-01-05T08:00:02.000Z"
+}

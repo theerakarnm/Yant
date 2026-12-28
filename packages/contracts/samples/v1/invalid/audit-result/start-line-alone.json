@@ -1,0 +1,167 @@
+{
+  "schemaVersion": 1,
+  "kind": "audit-result",
+  "jobId": "00000000-0000-4000-8000-000000000001",
+  "projectLabel": "ร้านค้าตัวอย่าง",
+  "tier": "basic",
+  "engineVersion": "0.1.0",
+  "fingerprintVersion": 1,
+  "scoringVersion": 1,
+  "contentHash": "1111111111111111111111111111111111111111111111111111111111111111",
+  "stack": {
+    "languages": ["typescript"],
+    "frameworks": ["nextjs"],
+    "databases": ["postgres"],
+    "authProviders": ["clerk"],
+    "deployTargets": ["vercel"],
+    "hasDocker": true
+  },
+  "stages": [
+    {
+      "stage": "B2.gitleaks",
+      "toolVersion": "8.30.1",
+      "durationMs": 412.5,
+      "costUsd": 0,
+      "status": "ok"
+    },
+    {
+      "stage": "B2.osv",
+      "toolVersion": "2.8.1",
+      "durationMs": 1830,
+      "costUsd": 0,
+      "dataPublishedAt": "2026-01-04T00:00:00Z",
+      "status": "ok"
+    }
+  ],
+  "evidence": [
+    {
+      "id": "evidence-1",
+      "tool": "gitleaks",
+      "ruleId": "github-pat",
+      "location": {
+        "path": "src/config.ts",
+        "startLine": 12
+      }
+    },
+    {
+      "id": "evidence-2",
+      "tool": "osv",
+      "ruleId": "GHSA-yant-0001-sample",
+      "location": {
+        "path": "package-lock.json"
+      }
+    },
+    {
+      "id": "evidence-3",
+      "tool": "osv",
+      "ruleId": "GHSA-yant-0002-sample",
+      "location": {
+        "path": "package-lock.json"
+      }
+    }
+  ],
+  "findings": [
+    {
+      "id": "finding-1",
+      "jobId": "00000000-0000-4000-8000-000000000001",
+      "fingerprint": "fingerprint-1",
+      "category": "security",
+      "severity": "high",
+      "confidence": "high",
+      "sources": [
+        {
+          "tool": "gitleaks",
+          "ruleId": "github-pat"
+        }
+      ],
+      "location": {
+        "path": "src/config.ts",
+        "startLine": 12,
+        "endLine": 14
+      },
+      "status": "open",
+      "triagedBy": "tool",
+      "evidenceIds": ["evidence-1"],
+      "titleTh": "พบโทเคนฝังอยู่ในโค้ด",
+      "impactTh": "ผู้อื่นอาจนำโทเคนไปใช้แทนคุณได้ ควรยกเลิกโทเคนทันที",
+      "genericTitleTh": "พบรหัสลับฝังอยู่ในโค้ด",
+      "genericImpactTh": "ผู้อื่นอาจนำรหัสไปใช้แทนคุณได้ ควรเปลี่ยนรหัสใหม่"
+    },
+    {
+      "id": "finding-2",
+      "jobId": "00000000-0000-4000-8000-000000000001",
+      "fingerprint": "fingerprint-2",
+      "category": "security",
+      "severity": "critical",
+      "confidence": "high",
+      "sources": [
+        {
+          "tool": "osv",
+          "ruleId": "GHSA-yant-0001-sample"
+        }
+      ],
+      "location": {
+        "path": "package-lock.json"
+      },
+      "status": "open",
+      "triagedBy": "tool",
+      "evidenceIds": ["evidence-2"],
+      "titleTh": "แพ็กเกจ yant-sample-one มีช่องโหว่ที่รู้จัก",
+      "impactTh": "ผู้โจมตีอาจใช้ช่องโหว่ในแพ็กเกจนี้โจมตีระบบได้",
+      "genericTitleTh": "แพ็กเกจหนึ่งตัวมีช่องโหว่ที่รู้จัก",
+      "genericImpactTh": "ผู้โจมตีอาจใช้ช่องโหว่ที่เปิดเผยแล้วโจมตีระบบได้",
+      "package": {
+        "ecosystem": "npm",
+        "name": "yant-sample-one",
+        "version": "1.4.0",
+        "fixedVersion": "1.4.2",
+        "cves": ["CVE-0000-0001"],
+        "developmentOnly": false
+      }
+    },
+    {
+      "id": "finding-3",
+      "jobId": "00000000-0000-4000-8000-000000000001",
+      "fingerprint": "fingerprint-3",
+      "category": "security",
+      "severity": "medium",
+      "confidence": "high",
+      "sources": [
+        {
+          "tool": "osv",
+          "ruleId": "GHSA-yant-0002-sample"
+        }
+      ],
+      "location": {
+        "path": "package-lock.json"
+      },
+      "status": "open",
+      "triagedBy": "tool",
+      "evidenceIds": ["evidence-3"],
+      "titleTh": "แพ็กเกจ @yant-sample/two มีช่องโหว่ที่รู้จัก",
+      "impactTh": "ผู้โจมตีอาจใช้ช่องโหว่ในแพ็กเกจนี้โจมตีระบบได้",
+      "genericTitleTh": "แพ็กเกจหนึ่งตัวมีช่องโหว่ที่รู้จัก",
+      "genericImpactTh": "ผู้โจมตีอาจใช้ช่องโหว่ที่เปิดเผยแล้วโจมตีระบบได้",
+      "package": {
+        "ecosystem": "npm",
+        "name": "@yant-sample/two",
+        "version": "0.3.0",
+        "cves": [],
+        "developmentOnly": true
+      }
+    }
+  ],
+  "score": {
+    "categories": {
+      "security": 32,
+      "performance": null,
+      "quality": null,
+      "readiness": null
+    },
+    "overall": 32,
+    "light": "red",
+    "complete": true
+  },
+  "startedAt": "2026-01-05T08:00:00.000Z",
+  "finishedAt": "2026-01-05T08:01:30.500Z"
+}

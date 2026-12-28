@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "kind": "audit-failure",
+  "jobId": "00000000-0000-4000-8000-000000000011",
+  "engineVersion": "0.1.0",
+  "code": "zip_encrypted",
+  "message": "The zip file is encrypted.",
+  "messageTh": "ไฟล์ zip ถูกเข้ารหัสไว้",
+  "failedAt": "2026-01-05"
+}

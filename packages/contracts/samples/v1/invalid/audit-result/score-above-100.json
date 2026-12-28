@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "kind": "audit-result",
+  "jobId": "00000000-0000-4000-8000-000000000002",
+  "tier": "basic",
+  "engineVersion": "0.1.0",
+  "fingerprintVersion": 1,
+  "scoringVersion": 1,
+  "contentHash": "2222222222222222222222222222222222222222222222222222222222222222",
+  "stack": {
+    "languages": [],
+    "frameworks": [],
+    "databases": [],
+    "authProviders": [],
+    "deployTargets": [],
+    "hasDocker": false
+  },
+  "stages": [
+    {
+      "stage": "B2.gitleaks",
+      "toolVersion": "8.30.1",
+      "durationMs": 412.5,
+      "costUsd": 0,
+      "status": "ok"
+    }
+  ],
+  "evidence": [],
+  "findings": [],
+  "score": {
+    "categories": {
+      "security": 100,
+      "performance": null,
+      "quality": null,
+      "readiness": null
+    },
+    "overall": 100.5,
+    "light": "green",
+    "complete": true
+  },
+  "startedAt": "2026-01-05T08:00:00.000Z",
+  "finishedAt": "2026-01-05T08:01:30.500Z"
+}

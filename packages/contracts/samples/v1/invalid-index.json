@@ -1,0 +1,182 @@
+{
+  "audit-result/kind-missing.json": {
+    "base": "audit-result/minimal.json",
+    "path": ["kind"]
+  },
+  "audit-result/schema-version-2.json": {
+    "base": "audit-result/minimal.json",
+    "path": ["schemaVersion"]
+  },
+  "audit-result/job-id-not-uuid.json": {
+    "base": "audit-result/minimal.json",
+    "path": ["jobId"]
+  },
+  "audit-result/label-over-limit.json": {
+    "base": "audit-result/text-at-limits.json",
+    "path": ["projectLabel"]
+  },
+  "audit-result/label-reverses-text.json": {
+    "base": "audit-result/complete.json",
+    "path": ["projectLabel"]
+  },
+  "audit-result/tier-unknown.json": {
+    "base": "audit-result/minimal.json",
+    "path": ["tier"]
+  },
+  "audit-result/scoring-version-fraction.json": {
+    "base": "audit-result/minimal.json",
+    "path": ["scoringVersion"]
+  },
+  "audit-result/content-hash-short.json": {
+    "base": "audit-result/minimal.json",
+    "path": ["contentHash"]
+  },
+  "audit-result/stack-without-has-docker.json": {
+    "base": "audit-result/minimal.json",
+    "path": ["stack", "hasDocker"]
+  },
+  "audit-result/failed-stage-without-note.json": {
+    "base": "audit-result/incomplete.json",
+    "path": ["stages", 1, "coverageNote"]
+  },
+  "audit-result/evidence-without-tool.json": {
+    "base": "audit-result/complete.json",
+    "path": ["evidence", 0, "tool"]
+  },
+  "audit-result/evidence-path-leaves-root.json": {
+    "base": "audit-result/complete.json",
+    "path": ["evidence", 1, "location", "path"]
+  },
+  "audit-result/start-line-alone.json": {
+    "base": "audit-result/complete.json",
+    "path": ["evidence", 0, "location"]
+  },
+  "audit-result/finding-severity-unknown.json": {
+    "base": "audit-result/complete.json",
+    "path": ["findings", 0]
+  },
+  "audit-result/finding-without-generic-title.json": {
+    "base": "audit-result/complete.json",
+    "path": ["findings", 0]
+  },
+  "audit-result/finding-without-proof.json": {
+    "base": "audit-result/code-evidence-only.json",
+    "path": ["findings", 0, "evidenceIds"]
+  },
+  "audit-result/package-without-version.json": {
+    "base": "audit-result/complete.json",
+    "path": ["findings", 1]
+  },
+  "audit-result/score-above-100.json": {
+    "base": "audit-result/minimal.json",
+    "path": ["score", "overall"]
+  },
+  "audit-result/light-missing.json": {
+    "base": "audit-result/incomplete.json",
+    "path": ["score", "light"]
+  },
+  "audit-result/time-with-offset.json": {
+    "base": "audit-result/minimal.json",
+    "path": ["finishedAt"]
+  },
+  "audit-failure/code-with-dash.json": {
+    "base": "audit-failure/without-limit.json",
+    "path": ["code"]
+  },
+  "audit-failure/without-thai-message.json": {
+    "base": "audit-failure/without-limit.json",
+    "path": ["messageTh"]
+  },
+  "audit-failure/limit-of-zero.json": {
+    "base": "audit-failure/with-limit.json",
+    "path": ["limit", "max"]
+  },
+  "audit-failure/limit-null.json": {
+    "base": "audit-failure/without-limit.json",
+    "path": ["limit"]
+  },
+  "audit-failure/date-without-time.json": {
+    "base": "audit-failure/without-limit.json",
+    "path": ["failedAt"]
+  },
+  "job-manifest/unknown-field.json": {
+    "base": "job-manifest/minimal.json",
+    "path": []
+  },
+  "job-manifest/unknown-budget-field.json": {
+    "base": "job-manifest/minimal.json",
+    "path": ["budget"]
+  },
+  "job-manifest/unknown-limit.json": {
+    "base": "job-manifest/full.json",
+    "path": ["limits"]
+  },
+  "job-manifest/limit-fraction.json": {
+    "base": "job-manifest/one-limit.json",
+    "path": ["limits", "maxFiles"]
+  },
+  "job-manifest/budget-of-zero-minutes.json": {
+    "base": "job-manifest/minimal.json",
+    "path": ["budget", "maxMinutes"]
+  },
+  "job-manifest/stage-unknown.json": {
+    "base": "job-manifest/minimal.json",
+    "path": ["stage"]
+  },
+  "job-manifest/output-key-missing.json": {
+    "base": "job-manifest/minimal.json",
+    "path": ["outputKey"]
+  },
+  "job-manifest/label-blank.json": {
+    "base": "job-manifest/full.json",
+    "path": ["projectLabel"]
+  },
+  "job-output/kind-unknown.json": {
+    "base": "job-output/result.json",
+    "path": ["kind"]
+  },
+  "job-output/result-without-findings.json": {
+    "base": "job-output/result.json",
+    "path": ["findings"]
+  },
+  "job-output/failure-without-code.json": {
+    "base": "job-output/failure.json",
+    "path": ["code"]
+  },
+  "report-model/tier-of-an-audit.json": {
+    "base": "report-model/simple.json",
+    "path": ["tier"]
+  },
+  "report-model/four-top-findings.json": {
+    "base": "report-model/simple.json",
+    "path": ["topFindings"]
+  },
+  "report-model/three-categories.json": {
+    "base": "report-model/simple.json",
+    "path": ["summary", "categories"]
+  },
+  "report-model/count-below-zero.json": {
+    "base": "report-model/simple.json",
+    "path": ["summary", "bySeverity", "high"]
+  },
+  "report-model/unassessed-with-count.json": {
+    "base": "report-model/simple.json",
+    "path": ["summary", "categories", 1, "openFindings"]
+  },
+  "report-model/unassessed-with-score.json": {
+    "base": "report-model/full.json",
+    "path": ["summary", "categories", 1, "score"]
+  },
+  "report-model/gap-as-note.json": {
+    "base": "report-model/simple.json",
+    "path": ["scope", "gaps", "failed"]
+  },
+  "report-model/full-without-content-hash.json": {
+    "base": "report-model/full.json",
+    "path": ["cover", "contentHash"]
+  },
+  "report-model/failed-tool-without-note.json": {
+    "base": "report-model/full-nothing-assessed.json",
+    "path": ["scope", "tools", 0, "coverageNote"]
+  }
+}
