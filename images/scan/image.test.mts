@@ -1,5 +1,6 @@
 // Needs an image built with "bun run image:scan" and gitleaks on PATH. Not part of "bun run check".
 import { expect, test } from "bun:test";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   comparable,
@@ -8,11 +9,13 @@ import {
   makeStore,
   osvStage,
   packageLock,
+  readFailure,
   readResult,
   scan,
   setDependencies,
   snapshot,
 } from "../../apps/cli/test/helpers.ts";
+import { folderEntries, writeZip } from "../../apps/cli/test/zip-writer.ts";
 import { OSV_FIXTURE_PUBLISHED_AT } from "../../fixtures/osv-db/build.mts";
 import { container, osvScan, packagesByPath, setUpContainers } from "./helpers.mts";
 
@@ -55,6 +58,29 @@ test("AC-2 / AC-10 / US-4: without network the image finds the same packages as 
   ]);
   expect(osvStage(result)).toMatchObject({ status: "ok", dataPublishedAt: OSV_FIXTURE_PUBLISHED_AT });
   expect(comparable(result)).toEqual(comparable((await scan(input)).result));
+}, 120_000);
+
+test("AC-29: without network and with a read-only root the image scans a zip like the directory", async () => {
+  const token = fakeGithubToken();
+  const { store, jobId } = makeStore("leaky", token, { inputKey: "input.zip" });
+  const zip = writeZip(folderEntries(join(store, "input"), "shop-main/"));
+  writeFileSync(join(store, "input.zip"), zip);
+  const { exitCode, stdout, stderr } = await runImage(store, ...INVENTED_DATABASE);
+  expect(exitCode, stderr).toBe(0);
+  const result = readResult(join(store, "result.json"));
+  expect(result.jobId).toBe(jobId);
+  expect(result.findings).toHaveLength(1);
+  expect(comparable(result)).toEqual(comparable((await scan(join(store, "input"))).result));
+  expect(JSON.stringify(result) + stdout + stderr).not.toContain(token.slice(4, 16));
+  expect(readFileSync(join(store, "input.zip")).equals(zip)).toBe(true);
+}, 120_000);
+
+test("AC-29: the image writes a failure for a zip that it rejects", async () => {
+  const { store, jobId } = makeStore("clean", "", { inputKey: "input.zip" });
+  writeFileSync(join(store, "input.zip"), writeZip([{ name: "../a.ts" }]));
+  const { exitCode, stderr } = await runImage(store);
+  expect(exitCode, stderr).toBe(3);
+  expect(readFailure(join(store, "result.json"))).toMatchObject({ jobId, code: "zip_unsafe_path" });
 }, 120_000);
 
 // Bun must report its flags on Linux as well. Otherwise the variable would be ignored and the scan would exit with 0.

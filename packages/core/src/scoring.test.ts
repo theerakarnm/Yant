@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import type { Category, Finding } from "@yant/contracts";
+import { CATEGORIES, type Category, type Finding } from "@yant/contracts";
 import { scoreFindings } from "./scoring.ts";
 
 type Scored = Pick<Finding, "category" | "severity" | "confidence" | "status" | "sources">;
@@ -75,6 +75,7 @@ test.each([
   const card = scoreFindings({ findings, assessed: new Set<Category>(assessed), complete });
   expect(card).toEqual({
     categories: { security: score, performance: null, quality: null, readiness: null },
+    overall: score,
     light,
     complete,
   });
@@ -85,3 +86,22 @@ test("the limit of a tool counts for each category on its own", () => {
   const assessed = new Set<Category>(["security", "quality"]);
   expect(scoreFindings({ findings, assessed, complete: true }).categories).toMatchObject({ security: 50, quality: 50 });
 });
+
+test.each([
+  ["nothing was assessed", [], [], null],
+  ["one category was assessed", ["quality"], [finding({ category: "quality" })], 80],
+  [
+    "the lowest one is last",
+    [...CATEGORIES],
+    [finding(), finding({ category: "readiness", severity: "critical" })],
+    60,
+  ],
+  ["the others are null", ["security", "quality"], [finding({ category: "quality" })], 80],
+  ["one category lost everything", [...CATEGORIES], ["a", "b"].flatMap((tool) => criticals(2, tool)), 0],
+  ["nothing was found", [...CATEGORIES], [], 100],
+] as [string, Category[], Scored[], number | null][])(
+  "AC-23: the overall score is the lowest assessed one: %s",
+  (_name, assessed, findings, overall) => {
+    expect(scoreFindings({ findings, assessed: new Set(assessed), complete: true }).overall).toBe(overall);
+  },
+);

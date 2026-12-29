@@ -67,6 +67,8 @@ describe("results", () => {
       confidence: "high",
       titleTh: "แพ็กเกจ yant-fixture-a@1.0.0 มีช่องโหว่ที่รู้จัก 2 รายการ",
       impactTh: "ผู้โจมตีอาจใช้ช่องโหว่ที่เปิดเผยแล้วในแพ็กเกจนี้โจมตีระบบได้ ควรอัปเกรดเป็น 3.0.0 ขึ้นไป",
+      genericTitleTh: "แพ็กเกจหนึ่งตัวมีช่องโหว่ที่รู้จัก 2 รายการ",
+      genericImpactTh: "ผู้โจมตีอาจใช้ช่องโหว่ที่เปิดเผยแล้วโจมตีระบบได้",
       package: {
         ecosystem: "npm",
         name: NAME,
@@ -232,6 +234,52 @@ describe("severity", () => {
       { severity: "critical", confidence: "high", ...text },
       { severity: "medium", confidence: "high", ...text },
     ]);
+  });
+});
+
+// Readers of a report that hides which package is affected see these texts.
+describe("the generic texts", () => {
+  /** Two advisories for one package. The marks differ in every place the report can put text. */
+  const describeMarked = (mark: number, ids: string[], groups: string[] = []) => {
+    const name = `name-mark-${mark}`;
+    const fixes = [{ package: { ecosystem: "npm", name }, ranges: ranges(`${mark}.9.9-fix-mark`) }];
+    const found = vulnerable(
+      {
+        dependency_groups: groups,
+        groups: ids.map((id) => group([id], "9.8", [id, `CVE-2020-000${mark}`])),
+        vulnerabilities: ids.map((id) => advisory(id, { affected: fixes })),
+      },
+      `${mark}.0.0-version-mark`,
+      name,
+    );
+    const [first] = sarifResults({ results: [inFile(`path-mark-${mark}/${LOCK}`, found)] });
+    const path = `path-mark-${mark}/${LOCK}`;
+    return osv.describe({ ruleId: `rule-mark-${mark}`, path, properties: first?.properties ?? {} });
+  };
+  const generic = ({ genericTitleTh, genericImpactTh }: RuleMeta) => ({ genericTitleTh, genericImpactTh });
+
+  test("AC-22: two packages with the same number of advisories have equal texts that name neither", () => {
+    const one = describeMarked(1, ["GHSA-mark-1", "GHSA-mark-2"]);
+    const other = describeMarked(3, ["GHSA-mark-3", "GHSA-mark-4"], ["dev"]);
+    // The marks do reach the other texts, so their absence below means something.
+    expect(one.titleTh).toContain("name-mark-1@1.0.0-version-mark");
+    expect(one.impactTh).toContain("1.9.9-fix-mark");
+    expect(other.titleTh).toContain("พัฒนา");
+    const expected = {
+      genericTitleTh: "แพ็กเกจหนึ่งตัวมีช่องโหว่ที่รู้จัก 2 รายการ",
+      genericImpactTh: "ผู้โจมตีอาจใช้ช่องโหว่ที่เปิดเผยแล้วโจมตีระบบได้",
+    };
+    expect(generic(one)).toEqual(expected);
+    expect(generic(other)).toEqual(expected);
+  });
+
+  test("malware has its own texts, whatever the number of advisories and the use", () => {
+    const expected = {
+      genericTitleTh: "พบแพ็กเกจที่ถูกระบุว่าเป็นมัลแวร์",
+      genericImpactTh: "แพ็กเกจนี้อาจรันโค้ดอันตรายตอนติดตั้งหรือใช้งาน ควรถอนออกทันที",
+    };
+    expect(generic(describeMarked(1, ["MAL-mark-1"]))).toEqual(expected);
+    expect(generic(describeMarked(3, ["MAL-mark-3", "GHSA-mark-4"], ["dev"]))).toEqual(expected);
   });
 });
 

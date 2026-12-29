@@ -11,15 +11,15 @@ import {
 } from "@yant/contracts";
 import { groupFindings } from "./dedup.ts";
 import { findUncheckedEcosystems, listDependencyFiles, readNpmManifests } from "./dependency-files.ts";
-import { createFingerprinter } from "./fingerprint.ts";
+import { createFingerprinter, FINGERPRINT_VERSION } from "./fingerprint.ts";
 import type { AuditPorts, CommandOutcome, ScannerData } from "./ports.ts";
 import { compareFindings, DescribeError, normalizeSarif, type RawFinding } from "./sarif.ts";
 import type { CommandOutput, CommandSpec, Ecosystem, ScanContext, ScannerAdapter, ScanTarget } from "./scanner.ts";
-import { scoreFindings } from "./scoring.ts";
+import { SCORING_VERSION, scoreFindings } from "./scoring.ts";
 import { detectStack } from "./stack.ts";
 
 /** A test keeps this equal to the package version. */
-export const ENGINE_VERSION = "0.0.0";
+export const ENGINE_VERSION = "0.1.0";
 
 const ECOSYSTEM_LABELS: Record<Ecosystem, string> = {
   npm: "npm",
@@ -34,6 +34,8 @@ const ECOSYSTEM_LABELS: Record<Ecosystem, string> = {
 export interface AuditRequest {
   jobId: string;
   tier: Tier;
+  /** Copied into the result. */
+  projectLabel?: string;
   /** Time budget for all tools together. Without it only each tool's own limit applies. */
   maxMinutes?: number;
 }
@@ -97,9 +99,13 @@ export async function runAudit(
 
   return auditResultV1Schema.parse({
     schemaVersion: SCHEMA_VERSION,
+    kind: "audit-result",
     jobId: request.jobId,
+    ...(request.projectLabel === undefined ? {} : { projectLabel: request.projectLabel }),
     tier: request.tier,
     engineVersion: ENGINE_VERSION,
+    fingerprintVersion: FINGERPRINT_VERSION,
+    scoringVersion: SCORING_VERSION,
     contentHash: ports.workspace.contentHash,
     stack,
     stages: [...runs.map((run) => run.stage), ...unchecked.map(uncheckedStage)],

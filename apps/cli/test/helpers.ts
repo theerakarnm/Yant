@@ -14,8 +14,10 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { type AuditResultV1, auditResultV1Schema, type StageRun } from "@yant/contracts";
+import { type AuditResultV1, auditFailureV1Schema, auditResultV1Schema, type StageRun } from "@yant/contracts";
 import { buildOsvFixture } from "../../../fixtures/osv-db/build.mts";
+
+export { snapshot } from "./snapshot.ts";
 
 export const RUNNER = fileURLToPath(new URL("../../runner/src/main.ts", import.meta.url));
 export const CLI = fileURLToPath(new URL("../src/main.ts", import.meta.url));
@@ -160,6 +162,7 @@ export function makeStore(sample: string, secret = "", manifest: Record<string, 
   return { store, manifestPath: join(store, "manifest.json"), jobId: job.jobId };
 }
 export const readResult = (path: string) => auditResultV1Schema.parse(JSON.parse(readFileSync(path, "utf8")));
+export const readFailure = (path: string) => auditFailureV1Schema.parse(JSON.parse(readFileSync(path, "utf8")));
 export const osvStage = ({ stages }: AuditResultV1): StageRun | undefined =>
   stages.find(({ stage }) => stage === "B2.osv");
 
@@ -179,17 +182,6 @@ export async function scan(dir: string, options: RunOptions = {}): Promise<AppRu
   const output = await runCli(["scan", dir], options);
   expect(output.exitCode, output.stderr).toBe(0);
   return { ...output, result: auditResultV1Schema.parse(JSON.parse(output.stdout)) };
-}
-
-/** Every path with its content, to prove that nothing changed. Links are listed but not followed. */
-export function snapshot(dir: string): Record<string, string> {
-  const files: Record<string, string> = {};
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    const path = join(dir, entry.name);
-    if (entry.isDirectory()) Object.assign(files, { [path]: "folder" }, snapshot(path));
-    else files[path] = entry.isFile() ? readFileSync(path).toString("base64") : "link";
-  }
-  return files;
 }
 
 /** Copies the engine left behind. Must be empty after every scan. */

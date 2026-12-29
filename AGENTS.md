@@ -5,8 +5,8 @@ Read `docs/architecture.md` for the package map and data flow.
 
 ## What this is
 
-The Yant audit engine: `yant scan <dir>` copies a directory, runs scanners on the copy and writes a validated `AuditResult` JSON.
-`yant-runner` does the same for a container: `JobManifest` in, `AuditResult` out.
+The Yant audit engine: `yant scan <dir|zip>` copies a directory or unpacks a zip, runs scanners on the copy and writes a validated `AuditResult` JSON.
+`yant-runner` does the same for a container: `JobManifest` in, `AuditResult` out, or `AuditFailure` when the input is rejected.
 The engine outputs JSON only.
 Payments, accounts, PDF, email, storage and job orchestration do not belong here.
 
@@ -42,9 +42,12 @@ The `commit-messages` CI check runs on pull requests to main and rejects them.
 
 `apps/*` -> `packages/sandbox`, `packages/scanners/*` -> `packages/core` -> `packages/contracts`
 
+`packages/report` -> `packages/contracts`
+
 - Scanners and `sandbox` never import each other.
 - A scanner depends on `@yant/core` and, if needed, on `zod`, and on nothing else.
-- `contracts`, `core` and `scanners/*` are runtime neutral: no `Bun.*`, no `node:*`, no `process`, no `fetch`. `tsconfig.neutral.json` and `biome.json` enforce this.
+- `report` depends on `@yant/contracts` and on nothing else.
+- `contracts`, `core`, `report` and `scanners/*` are runtime neutral: no `Bun.*`, no `node:*`, no `process`, no `fetch`. `tsconfig.neutral.json` and `biome.json` enforce this.
 - Only `sandbox` and `apps/*` touch the filesystem or start processes.
 - Import another package by its name, and declare it in that package's `package.json`. Never add `@yant/*` to the root.
 
@@ -57,7 +60,7 @@ The `commit-messages` CI check runs on pull requests to main and rejects them.
 5. A scan that did not happen must never look clean. Record every gap in `coverageNote`.
 6. Contracts first. Change the Zod schema in `packages/contracts`, run `bun run schema`, then change the code. Types are inferred, never written twice. Use unions instead of refinements where a rule must survive in JSON Schema.
 7. The runner and its manifest hold no credentials, and scans work with no network.
-8. `zod` is the only runtime dependency. Ask before adding any other.
+8. `zod` is the only runtime dependency, and `yauzl` is allowed next to it in `packages/sandbox` only. Ask before adding any other.
 9. Pin tool versions in the adapter and in `images/scan/Dockerfile`, and keep them equal.
 
 ## Landing site

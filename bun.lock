@@ -8,11 +8,12 @@
         "@biomejs/biome": "2.6.11",
         "@types/bun": "1.4.5",
         "typescript": "6.0.3",
+        "workerd": "1.20261210.1",
       },
     },
     "apps/cli": {
       "name": "yant",
-      "version": "0.0.0",
+      "version": "0.1.0",
       "bin": {
         "yant": "./src/main.ts",
       },
@@ -23,11 +24,12 @@
       },
       "devDependencies": {
         "@yant/contracts": "workspace:*",
+        "@yant/report": "workspace:*",
       },
     },
     "apps/runner": {
       "name": "yant-runner",
-      "version": "0.0.0",
+      "version": "0.1.0",
       "bin": {
         "yant-runner": "./src/main.ts",
       },
@@ -66,38 +68,49 @@
     },
     "packages/contracts": {
       "name": "@yant/contracts",
-      "version": "0.0.0",
+      "version": "0.1.0",
       "dependencies": {
-        "zod": "^4.3.6",
+        "zod": "^4.5.0",
       },
     },
     "packages/core": {
       "name": "@yant/core",
-      "version": "0.0.0",
+      "version": "0.1.0",
       "dependencies": {
         "@yant/contracts": "workspace:*",
         "zod": "^4.3.6",
+      },
+    },
+    "packages/report": {
+      "name": "@yant/report",
+      "version": "0.1.0",
+      "dependencies": {
+        "@yant/contracts": "workspace:*",
       },
     },
     "packages/sandbox": {
       "name": "@yant/sandbox",
-      "version": "0.0.0",
+      "version": "0.1.0",
       "dependencies": {
         "@yant/contracts": "workspace:*",
         "@yant/core": "workspace:*",
+        "yauzl": "3.4.0",
         "zod": "^4.3.6",
+      },
+      "devDependencies": {
+        "@types/yauzl": "3.4.0",
       },
     },
     "packages/scanners/gitleaks": {
       "name": "@yant/scanner-gitleaks",
-      "version": "0.0.0",
+      "version": "0.1.0",
       "dependencies": {
         "@yant/core": "workspace:*",
       },
     },
     "packages/scanners/osv": {
       "name": "@yant/scanner-osv",
-      "version": "0.0.0",
+      "version": "0.1.0",
       "dependencies": {
         "@yant/core": "workspace:*",
         "zod": "^4.3.6",
@@ -539,6 +552,8 @@
 
     "@types/yargs-parser": ["@types/yargs-parser@21.0.3", "", {}, "sha512-I4q9QU9MQv4oEOz4tAHJtNz1cwuLxn2F3xcc2iV5WdqLPpUnj30aUuxt1mAxYTG+oe8CZMV/+6rU4S4gRDzqtQ=="],
 
+    "@types/yauzl": ["@types/yauzl@3.4.0", "", { "dependencies": { "@types/node": "*" } }, "sha512-NRPn5w6h8dhcnmx3YIRQcqMywY/+nND/uOkJessedcrowO3C0AssHp3tMJpxKAwOhFOo0OV1y9VtsC5hbKKBAw=="],
+
     "@ungap/structured-clone": ["@ungap/structured-clone@1.4.0", "", {}, "sha512-1mEZtMKPM09vDmQt5y7YvmN2+DFTP7Tg0EWXdic8/C6VRnpb33e4ghisCIE3WZjsE2N8mf+QV1Zqh7ZFYLWInQ=="],
 
     "@volar/kit": ["@volar/kit@2.4.33", "", { "dependencies": { "@volar/language-service": "2.4.33", "@volar/typescript": "2.4.33", "typesafe-path": "^0.2.2", "vscode-languageserver-textdocument": "^1.0.11", "vscode-uri": "^3.0.8" }, "peerDependencies": { "typescript": "<7" } }, "sha512-EN05iepWNNjOiLNh5S0qLowYFKLlKGcWaV3VgVW0+IcpvOcXWtwU23WHVckO2gsjAkDOF04Ld/hSuCiQ5knd1Q=="],
@@ -560,6 +575,8 @@
     "@yant/contracts": ["@yant/contracts@workspace:packages/contracts"],
 
     "@yant/core": ["@yant/core@workspace:packages/core"],
+
+    "@yant/report": ["@yant/report@workspace:packages/report"],
 
     "@yant/sandbox": ["@yant/sandbox@workspace:packages/sandbox"],
 
@@ -957,6 +974,8 @@
 
     "pathe": ["pathe@2.0.3", "", {}, "sha512-WUjGcAqP1gQacoQe+OBJsFA7Ld4DyXuUIjZ5cc75cLHvJ7dtNsTugphxIADwspS+AraAUePCKrSVtPLFj/F88w=="],
 
+    "pend": ["pend@1.2.0", "", {}, "sha512-F3asv42UuXchdzt+xXqfW1OGlVBe+mxa2mqI0pg5yAHZPvFmY3Y6drSf/GQ1A86WgWEN9Kzh/WrgKa6iGcHXLg=="],
+
     "piccolore": ["piccolore@0.1.3", "", {}, "sha512-o8bTeDWjE086iwKrROaDf31K0qC/BENdm15/uH9usSC/uZjJOKb2YGiVHfLY4GhwsERiPI1jmwI2XrA7ACOxVw=="],
 
     "picocolors": ["picocolors@1.1.1", "", {}, "sha512-xceH2snhtb5M9liqDsmEw56le376mTZkEX/jEb/RxNFyegNul7eNslCXP9FDj/Lcu0X8KEyMceP2ntpaHrDEVA=="],
@@ -1202,6 +1221,8 @@
     "yargs": ["yargs@18.2.1", "", { "dependencies": { "cliui": "^9.0.1", "escalade": "^3.1.1", "get-caller-file": "^2.0.5", "string-width": "^8.2.1", "y18n": "^5.0.5", "yargs-parser": "^22.0.0" } }, "sha512-0jkW1G4tKoGBS83KX29iv8yjnnfWi2mpl/llURSvX+ldzzowcb7yfhGNWtoInymcYjRSqh1n/ZfcuJZoc/fZfQ=="],
 
     "yargs-parser": ["yargs-parser@22.0.0", "", {}, "sha512-rwu/ClNdSMpkSrUb+d6BRsSkLUq1fmfsY6TOpYzTwvwkg1/NRG85KBy3kq++A8LKQwX6lsu+aWad+2khvuXrqw=="],
+
+    "yauzl": ["yauzl@3.4.0", "", { "dependencies": { "pend": "~1.2.0" } }, "sha512-jIH9yLR9wqr0wOS0TpBvo/g/2UgZH5qePVbjgRliiF0BYvOZyaBknKsF+x9Iht0O6sqgnB93rCICdOZFecJuDw=="],
 
     "yocto-queue": ["yocto-queue@1.2.2", "", {}, "sha512-4LCcse/U2MHZ63HAJVE+v71o7yOdIe4cZ70Wpf8D/IyjDKYQLV5GD46B+hSTjJsvV5PztjvHoU580EftxjDZFQ=="],
 

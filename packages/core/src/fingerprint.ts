@@ -1,5 +1,8 @@
 import type { RawFinding } from "./sarif.ts";
 
+/** Goes up when the same code could get another fingerprint. */
+export const FINGERPRINT_VERSION = 1;
+
 const MAX_LINE_CHARS = 2000;
 
 /**

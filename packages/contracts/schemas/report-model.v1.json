@@ -1,0 +1,1157 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "type": "number",
+          "const": 1
+        },
+        "kind": {
+          "type": "string",
+          "const": "report-model"
+        },
+        "tier": {
+          "type": "string",
+          "const": "simple"
+        },
+        "cover": {
+          "type": "object",
+          "properties": {
+            "projectLabel": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 120,
+              "pattern": "^(?!\\s+$)[^\\u0000-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u2028-\\u202e\\u2066-\\u2069]*$"
+            },
+            "auditedAt": {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+            },
+            "light": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "red",
+                    "amber",
+                    "green"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "auditedAt",
+            "light"
+          ]
+        },
+        "summary": {
+          "type": "object",
+          "properties": {
+            "score": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 100
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "bySeverity": {
+              "type": "object",
+              "properties": {
+                "critical": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "high": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "medium": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "low": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "info": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "critical",
+                "high",
+                "medium",
+                "low",
+                "info"
+              ]
+            },
+            "categories": {
+              "type": "array",
+              "prefixItems": [
+                {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "category": {
+                          "type": "string",
+                          "const": "security"
+                        },
+                        "assessed": {
+                          "type": "boolean",
+                          "const": true
+                        },
+                        "openFindings": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "category",
+                        "assessed",
+                        "openFindings"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "category": {
+                          "type": "string",
+                          "const": "security"
+                        },
+                        "assessed": {
+                          "type": "boolean",
+                          "const": false
+                        },
+                        "openFindings": {
+                          "type": "null"
+                        }
+                      },
+                      "required": [
+                        "category",
+                        "assessed",
+                        "openFindings"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "category": {
+                          "type": "string",
+                          "const": "performance"
+                        },
+                        "assessed": {
+                          "type": "boolean",
+                          "const": true
+                        },
+                        "openFindings": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "category",
+                        "assessed",
+                        "openFindings"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "category": {
+                          "type": "string",
+                          "const": "performance"
+                        },
+                        "assessed": {
+                          "type": "boolean",
+                          "const": false
+                        },
+                        "openFindings": {
+                          "type": "null"
+                        }
+                      },
+                      "required": [
+                        "category",
+                        "assessed",
+                        "openFindings"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "category": {
+                          "type": "string",
+                          "const": "quality"
+                        },
+                        "assessed": {
+                          "type": "boolean",
+                          "const": true
+                        },
+                        "openFindings": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "category",
+                        "assessed",
+                        "openFindings"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "category": {
+                          "type": "string",
+                          "const": "quality"
+                        },
+                        "assessed": {
+                          "type": "boolean",
+                          "const": false
+                        },
+                        "openFindings": {
+                          "type": "null"
+                        }
+                      },
+                      "required": [
+                        "category",
+                        "assessed",
+                        "openFindings"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "category": {
+                          "type": "string",
+                          "const": "readiness"
+                        },
+                        "assessed": {
+                          "type": "boolean",
+                          "const": true
+                        },
+                        "openFindings": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "category",
+                        "assessed",
+                        "openFindings"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "category": {
+                          "type": "string",
+                          "const": "readiness"
+                        },
+                        "assessed": {
+                          "type": "boolean",
+                          "const": false
+                        },
+                        "openFindings": {
+                          "type": "null"
+                        }
+                      },
+                      "required": [
+                        "category",
+                        "assessed",
+                        "openFindings"
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "items": false,
+              "minItems": 4,
+              "maxItems": 4
+            }
+          },
+          "required": [
+            "score",
+            "bySeverity",
+            "categories"
+          ]
+        },
+        "topFindings": {
+          "maxItems": 3,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "titleTh": {
+                "type": "string",
+                "minLength": 1
+              },
+              "impactTh": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "titleTh",
+              "impactTh"
+            ]
+          }
+        },
+        "scope": {
+          "type": "object",
+          "properties": {
+            "method": {
+              "type": "string",
+              "const": "automated-static-scan"
+            },
+            "complete": {
+              "type": "boolean"
+            },
+            "gaps": {
+              "type": "object",
+              "properties": {
+                "failed": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "timeout": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "skipped": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "partial": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "failed",
+                "timeout",
+                "skipped",
+                "partial"
+              ]
+            }
+          },
+          "required": [
+            "method",
+            "complete",
+            "gaps"
+          ]
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "kind",
+        "tier",
+        "cover",
+        "summary",
+        "topFindings",
+        "scope"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "type": "number",
+          "const": 1
+        },
+        "kind": {
+          "type": "string",
+          "const": "report-model"
+        },
+        "tier": {
+          "type": "string",
+          "const": "full"
+        },
+        "cover": {
+          "type": "object",
+          "properties": {
+            "projectLabel": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 120,
+              "pattern": "^(?!\\s+$)[^\\u0000-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u2028-\\u202e\\u2066-\\u2069]*$"
+            },
+            "auditedAt": {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+            },
+            "light": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "red",
+                    "amber",
+                    "green"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "contentHash": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          },
+          "required": [
+            "auditedAt",
+            "light",
+            "contentHash"
+          ]
+        },
+        "summary": {
+          "type": "object",
+          "properties": {
+            "score": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 100
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "bySeverity": {
+              "type": "object",
+              "properties": {
+                "critical": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "high": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "medium": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "low": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "info": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "critical",
+                "high",
+                "medium",
+                "low",
+                "info"
+              ]
+            },
+            "categories": {
+              "type": "array",
+              "prefixItems": [
+                {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "category": {
+                          "type": "string",
+                          "const": "security"
+                        },
+                        "assessed": {
+                          "type": "boolean",
+                          "const": true
+                        },
+                        "openFindings": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "score": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 100
+                        }
+                      },
+                      "required": [
+                        "category",
+                        "assessed",
+                        "openFindings",
+                        "score"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "category": {
+                          "type": "string",
+                          "const": "security"
+                        },
+                        "assessed": {
+                          "type": "boolean",
+                          "const": false
+                        },
+                        "openFindings": {
+                          "type": "null"
+                        },
+                        "score": {
+                          "type": "null"
+                        }
+                      },
+                      "required": [
+                        "category",
+                        "assessed",
+                        "openFindings",
+                        "score"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "category": {
+                          "type": "string",
+                          "const": "performance"
+                        },
+                        "assessed": {
+                          "type": "boolean",
+                          "const": true
+                        },
+                        "openFindings": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "score": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 100
+                        }
+                      },
+                      "required": [
+                        "category",
+                        "assessed",
+                        "openFindings",
+                        "score"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "category": {
+                          "type": "string",
+                          "const": "performance"
+                        },
+                        "assessed": {
+                          "type": "boolean",
+                          "const": false
+                        },
+                        "openFindings": {
+                          "type": "null"
+                        },
+                        "score": {
+                          "type": "null"
+                        }
+                      },
+                      "required": [
+                        "category",
+                        "assessed",
+                        "openFindings",
+                        "score"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "category": {
+                          "type": "string",
+                          "const": "quality"
+                        },
+                        "assessed": {
+                          "type": "boolean",
+                          "const": true
+                        },
+                        "openFindings": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "score": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 100
+                        }
+                      },
+                      "required": [
+                        "category",
+                        "assessed",
+                        "openFindings",
+                        "score"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "category": {
+                          "type": "string",
+                          "const": "quality"
+                        },
+                        "assessed": {
+                          "type": "boolean",
+                          "const": false
+                        },
+                        "openFindings": {
+                          "type": "null"
+                        },
+                        "score": {
+                          "type": "null"
+                        }
+                      },
+                      "required": [
+                        "category",
+                        "assessed",
+                        "openFindings",
+                        "score"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "category": {
+                          "type": "string",
+                          "const": "readiness"
+                        },
+                        "assessed": {
+                          "type": "boolean",
+                          "const": true
+                        },
+                        "openFindings": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "score": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 100
+                        }
+                      },
+                      "required": [
+                        "category",
+                        "assessed",
+                        "openFindings",
+                        "score"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "category": {
+                          "type": "string",
+                          "const": "readiness"
+                        },
+                        "assessed": {
+                          "type": "boolean",
+                          "const": false
+                        },
+                        "openFindings": {
+                          "type": "null"
+                        },
+                        "score": {
+                          "type": "null"
+                        }
+                      },
+                      "required": [
+                        "category",
+                        "assessed",
+                        "openFindings",
+                        "score"
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "items": false,
+              "minItems": 4,
+              "maxItems": 4
+            }
+          },
+          "required": [
+            "score",
+            "bySeverity",
+            "categories"
+          ]
+        },
+        "findings": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "fingerprint": {
+                "type": "string",
+                "minLength": 1
+              },
+              "category": {
+                "type": "string",
+                "enum": [
+                  "security",
+                  "performance",
+                  "quality",
+                  "readiness"
+                ]
+              },
+              "severity": {
+                "type": "string",
+                "enum": [
+                  "critical",
+                  "high",
+                  "medium",
+                  "low",
+                  "info"
+                ]
+              },
+              "confidence": {
+                "type": "string",
+                "enum": [
+                  "high",
+                  "medium",
+                  "low"
+                ]
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "open",
+                  "false_positive",
+                  "needs_review",
+                  "fixed"
+                ]
+              },
+              "titleTh": {
+                "type": "string",
+                "minLength": 1
+              },
+              "impactTh": {
+                "type": "string",
+                "minLength": 1
+              },
+              "location": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "path": {
+                        "type": "string",
+                        "pattern": "^(?!\\/)(?![\\s\\S]*(?:^|\\/)\\.\\.(?:\\/|$))[\\s\\S]+$"
+                      },
+                      "startLine": {
+                        "not": {}
+                      },
+                      "endLine": {
+                        "not": {}
+                      }
+                    },
+                    "required": [
+                      "path"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "path": {
+                        "type": "string",
+                        "pattern": "^(?!\\/)(?![\\s\\S]*(?:^|\\/)\\.\\.(?:\\/|$))[\\s\\S]+$"
+                      },
+                      "startLine": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 9007199254740991
+                      },
+                      "endLine": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "required": [
+                      "path",
+                      "startLine",
+                      "endLine"
+                    ]
+                  }
+                ]
+              },
+              "package": {
+                "type": "object",
+                "properties": {
+                  "ecosystem": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 32,
+                    "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]*$"
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 214,
+                    "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]*$"
+                  },
+                  "version": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256,
+                    "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]*$"
+                  },
+                  "fixedVersion": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256,
+                    "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]*$"
+                  },
+                  "cves": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "developmentOnly": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "ecosystem",
+                  "name",
+                  "version",
+                  "cves",
+                  "developmentOnly"
+                ]
+              },
+              "cwe": {
+                "type": "string",
+                "pattern": "^CWE-\\d+$"
+              },
+              "fix": {
+                "type": "object",
+                "properties": {
+                  "summaryTh": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "stepsTh": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "effort": {
+                    "type": "string",
+                    "enum": [
+                      "S",
+                      "M",
+                      "L"
+                    ]
+                  }
+                },
+                "required": [
+                  "summaryTh",
+                  "stepsTh",
+                  "effort"
+                ]
+              },
+              "evidence": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "tool": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "ruleId": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "location": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "path": {
+                              "type": "string",
+                              "pattern": "^(?!\\/)(?![\\s\\S]*(?:^|\\/)\\.\\.(?:\\/|$))[\\s\\S]+$"
+                            },
+                            "startLine": {
+                              "not": {}
+                            },
+                            "endLine": {
+                              "not": {}
+                            }
+                          },
+                          "required": [
+                            "path"
+                          ]
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "path": {
+                              "type": "string",
+                              "pattern": "^(?!\\/)(?![\\s\\S]*(?:^|\\/)\\.\\.(?:\\/|$))[\\s\\S]+$"
+                            },
+                            "startLine": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 9007199254740991
+                            },
+                            "endLine": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 9007199254740991
+                            }
+                          },
+                          "required": [
+                            "path",
+                            "startLine",
+                            "endLine"
+                          ]
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "tool",
+                    "ruleId",
+                    "location"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "fingerprint",
+              "category",
+              "severity",
+              "confidence",
+              "status",
+              "titleTh",
+              "impactTh",
+              "location",
+              "evidence"
+            ]
+          }
+        },
+        "scope": {
+          "type": "object",
+          "properties": {
+            "method": {
+              "type": "string",
+              "const": "automated-static-scan"
+            },
+            "complete": {
+              "type": "boolean"
+            },
+            "gaps": {
+              "type": "object",
+              "properties": {
+                "failed": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "timeout": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "skipped": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "partial": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "failed",
+                "timeout",
+                "skipped",
+                "partial"
+              ]
+            },
+            "engineVersion": {
+              "type": "string",
+              "minLength": 1
+            },
+            "fingerprintVersion": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            },
+            "scoringVersion": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            },
+            "tools": {
+              "type": "array",
+              "items": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "stage": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "toolVersion": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "dataPublishedAt": {
+                        "type": "string",
+                        "format": "date-time",
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                      },
+                      "status": {
+                        "type": "string",
+                        "const": "ok"
+                      },
+                      "coverageNote": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "required": [
+                      "stage",
+                      "toolVersion",
+                      "status"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "stage": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "toolVersion": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "dataPublishedAt": {
+                        "type": "string",
+                        "format": "date-time",
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                      },
+                      "status": {
+                        "type": "string",
+                        "enum": [
+                          "failed",
+                          "skipped",
+                          "timeout"
+                        ]
+                      },
+                      "coverageNote": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "required": [
+                      "stage",
+                      "toolVersion",
+                      "status",
+                      "coverageNote"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          "required": [
+            "method",
+            "complete",
+            "gaps",
+            "engineVersion",
+            "fingerprintVersion",
+            "scoringVersion",
+            "tools"
+          ]
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "kind",
+        "tier",
+        "cover",
+        "summary",
+        "findings",
+        "scope"
+      ]
+    }
+  ]
+}

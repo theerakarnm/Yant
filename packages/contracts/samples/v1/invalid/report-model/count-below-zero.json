@@ -1,0 +1,66 @@
+{
+  "schemaVersion": 1,
+  "kind": "report-model",
+  "tier": "simple",
+  "cover": {
+    "projectLabel": "ร้านค้าตัวอย่าง",
+    "auditedAt": "2026-01-05T08:01:30.500Z",
+    "light": "red"
+  },
+  "summary": {
+    "score": 32,
+    "bySeverity": {
+      "critical": 1,
+      "high": -1,
+      "medium": 1,
+      "low": 0,
+      "info": 0
+    },
+    "categories": [
+      {
+        "category": "security",
+        "assessed": true,
+        "openFindings": 3
+      },
+      {
+        "category": "performance",
+        "assessed": false,
+        "openFindings": null
+      },
+      {
+        "category": "quality",
+        "assessed": false,
+        "openFindings": null
+      },
+      {
+        "category": "readiness",
+        "assessed": false,
+        "openFindings": null
+      }
+    ]
+  },
+  "topFindings": [
+    {
+      "titleTh": "แพ็กเกจหนึ่งตัวมีช่องโหว่ที่รู้จัก",
+      "impactTh": "ผู้โจมตีอาจใช้ช่องโหว่ที่เปิดเผยแล้วโจมตีระบบได้"
+    },
+    {
+      "titleTh": "พบรหัสลับฝังอยู่ในโค้ด",
+      "impactTh": "ผู้อื่นอาจนำรหัสไปใช้แทนคุณได้ ควรเปลี่ยนรหัสใหม่"
+    },
+    {
+      "titleTh": "แพ็กเกจหนึ่งตัวมีช่องโหว่ที่รู้จัก",
+      "impactTh": "ผู้โจมตีอาจใช้ช่องโหว่ที่เปิดเผยแล้วโจมตีระบบได้"
+    }
+  ],
+  "scope": {
+    "method": "automated-static-scan",
+    "complete": true,
+    "gaps": {
+      "failed": 0,
+      "timeout": 0,
+      "skipped": 0,
+      "partial": 0
+    }
+  }
+}

@@ -1,5 +1,8 @@
 import { CATEGORIES, type Category, type Finding, type Scorecard } from "@yant/contracts";
 
+/** Goes up when the same findings could get another score or light. */
+export const SCORING_VERSION = 1;
+
 /** First guess, not calibrated against real audits yet. Changing a weight changes every user's score. */
 export const SCORING = {
   severity: { critical: 40, high: 20, medium: 8, low: 3, info: 0 },
@@ -32,8 +35,13 @@ export function scoreFindings({ findings, assessed, complete }: ScoringInput): S
     );
     return Math.max(0, Math.round((100 - lost) * 10) / 10);
   };
+  const categories = Object.fromEntries(
+    CATEGORIES.map((name) => [name, scoreCategory(name)]),
+  ) as Scorecard["categories"];
+  const scores = Object.values(categories).filter((score) => score !== null);
   return {
-    categories: Object.fromEntries(CATEGORIES.map((name) => [name, scoreCategory(name)])) as Scorecard["categories"],
+    categories,
+    overall: scores.length === 0 ? null : Math.min(...scores),
     light: pickLight(open, complete && assessed.size > 0),
     complete,
   };

@@ -58,21 +58,28 @@ export interface ScanResult {
   properties: Record<string, unknown>;
 }
 
+const foundFields = findingSchema.options[0];
+
 /**
  * What a result means. `cwe` is needed to merge the same problem reported by different tools.
  *
  * Core checks every value against this schema, because an adapter can build it from the report and so from scanned
  * content. It is strict: an adapter must not set a field that core owns, such as the fingerprint.
  */
-export const ruleMetaSchema = findingSchema.options[0].pick({
-  category: true,
-  severity: true,
-  confidence: true,
-  titleTh: true,
-  impactTh: true,
-  cwe: true,
-  package: true,
-});
+export const ruleMetaSchema = foundFields
+  .pick({
+    category: true,
+    severity: true,
+    confidence: true,
+    titleTh: true,
+    impactTh: true,
+    genericTitleTh: true,
+    genericImpactTh: true,
+    cwe: true,
+  })
+  // `.strict()` does not reach nested objects, and the package of a finding ignores unknown keys.
+  .extend({ package: foundFields.shape.package.unwrap().strict().optional() })
+  .strict();
 export type RuleMeta = z.infer<typeof ruleMetaSchema>;
 
 /** What a readable report did not cover. "failed" keeps the findings but makes the scan incomplete. */

@@ -44,7 +44,7 @@ The interface is in `packages/core/src/scanner.ts`.
 | `appliesTo` | always `true`; it gets the stack, the dependency files and the size of the copy |
 | `command` | an argv array; scans `.`, writes to `reportPath`, exits with 0 for leaks |
 | `toSarif` | parses the report and repairs an end column of 0 |
-| `describe` | severity, confidence, CWE and Thai text per rule, with a fallback for unknown rules |
+| `describe` | severity, confidence, CWE, Thai text and generic Thai text per rule, with a fallback for unknown rules |
 | `coverage` | compares the bytes gitleaks scanned with the bytes in the copy |
 
 An adapter only describes work.
@@ -81,6 +81,17 @@ Use `properties` for what the rule id cannot tell, such as a severity from the r
 `core` accepts only the fields of `RuleMeta` and checks every value.
 One bad value fails the whole stage and drops its findings, so handle odd input in the adapter.
 A finding about a dependency can set `package`, whose names and versions have a maximum length and no control characters.
+
+**Generic texts.**
+`genericTitleTh` and `genericImpactTh` are required, so an adapter without them does not compile.
+They describe the same problem for the reader of the simple report, who learns that there is a problem but not where.
+They name nothing from the scanned code, such as a package, a version or a path, and they name no tool either.
+The simple report shows these texts instead of `titleTh` and `impactTh`, so whatever you put into them reaches that reader.
+`core` checks only that they are not empty, so a test in your package has to check what they say.
+
+- gitleaks uses the same fixed texts for both, because no scanned content is in them.
+- osv-scanner names the package and its version in `titleTh`, and gives only the number of known vulnerabilities in `genericTitleTh`.
+- General advice such as "revoke the key" is fine.
 
 Set `cwe` whenever you can.
 Without it `core` cannot merge the finding with the same finding from another tool.

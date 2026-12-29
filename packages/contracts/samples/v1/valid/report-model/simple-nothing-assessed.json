@@ -1,0 +1,52 @@
+{
+  "schemaVersion": 1,
+  "kind": "report-model",
+  "tier": "simple",
+  "cover": {
+    "auditedAt": "2026-01-05T08:01:30.500Z",
+    "light": null
+  },
+  "summary": {
+    "score": null,
+    "bySeverity": {
+      "critical": 0,
+      "high": 0,
+      "medium": 0,
+      "low": 0,
+      "info": 0
+    },
+    "categories": [
+      {
+        "category": "security",
+        "assessed": false,
+        "openFindings": null
+      },
+      {
+        "category": "performance",
+        "assessed": false,
+        "openFindings": null
+      },
+      {
+        "category": "quality",
+        "assessed": false,
+        "openFindings": null
+      },
+      {
+        "category": "readiness",
+        "assessed": false,
+        "openFindings": null
+      }
+    ]
+  },
+  "topFindings": [],
+  "scope": {
+    "method": "automated-static-scan",
+    "complete": false,
+    "gaps": {
+      "failed": 1,
+      "timeout": 1,
+      "skipped": 1,
+      "partial": 0
+    }
+  }
+}
