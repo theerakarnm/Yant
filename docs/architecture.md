@@ -90,7 +90,9 @@ The file system decides whether the input is a directory or a zip, never its nam
 2. The records at its end, which say how many entries there are and where.
 3. Every entry in the central directory: name, type, encryption, compression, duplicates and limits.
 4. The local header of every entry, also of the ones that are left out.
-   It has to repeat the name, the method and the encryption of the central directory, and the CRC and the sizes when it holds them.
+   It has to repeat the name, the method and the encryption of the central directory, and every CRC and size that it holds.
+   A size that is a zip64 marker is read from the zip64 field instead.
+   Only a header that announces a data descriptor may leave a CRC or a size out, with a zero or with a zip64 marker without a zip64 field.
    An entry is its local header, its data and, when that header announces one, the data descriptor behind the data.
    No two entries may share bytes, and no data may reach into the central directory.
 5. The bytes in front of the central directory that belong to no entry.
@@ -238,8 +240,8 @@ The limits of the dependency scan are in [`design/engine.md`](design/engine.md#k
 - In a zip only the bytes in front of the central directory that belong to no entry are searched for files that it does not list.
   Bytes inside the headers, the data and the data descriptor of an entry are not searched, and other unused bytes are allowed.
   So data that is not listed may still go unreported, and `complete` covers only listed files.
-- The local header of a zip entry with a data descriptor holds no size.
-  When such an entry is left out, a false size cannot be proven without unpacking it.
+- The local header of a zip entry with a data descriptor can leave out the CRC and the sizes.
+  When such an entry is left out of the scan, a false size cannot be proven without unpacking it.
 - Files in UTF-16 are copied, but gitleaks does not match secrets in them.
 - When the first of two identical lines is fixed, the second one takes over its fingerprint.
 - The amd64 image does not run under QEMU on Apple silicon, because Bun crashes there. Use Rosetta or an amd64 machine.

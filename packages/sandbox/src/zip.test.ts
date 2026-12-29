@@ -746,7 +746,39 @@ describe("AC-32: an entry that is left out", () => {
     ["the wrapper folder", { name: "repo/", mode: FOLDER }],
     ["a dot folder", { name: "./", mode: FOLDER }],
   ];
+  const MARKER = 0xffffffff;
+  const BROKEN = Buffer.from([1, 0, 99, 0, 1]);
+  /** A zip64 field with these values. */
+  const zip64Field = (...values: number[]) => extraField(1, ...values.map((value) => u32(value, 0)));
+  const sizeDifferences: [string, Partial<ZipEntry>][] = [
+    ["another size in zip64", { local: { size: MARKER, extra: zip64Field(9) } }],
+    ["another packed size in zip64", { local: { compressedSize: MARKER, extra: zip64Field(9) } }],
+    ["a size marker and no zip64 field", { local: { size: MARKER } }],
+    ["a packed size marker and no zip64 field", { local: { compressedSize: MARKER } }],
+    ["a size marker and an empty zip64 field", { local: { size: MARKER, extra: zip64Field() } }],
+    ["a size marker and a broken extra field", { local: { size: MARKER, extra: BROKEN } }],
+    ["another CRC beside a data descriptor", { descriptor: true, local: { crc: 9 } }],
+    ["another size beside a data descriptor", { descriptor: true, local: { size: 9 } }],
+    ["another packed size beside a data descriptor", { descriptor: true, local: { compressedSize: 9 } }],
+    [
+      "another size in zip64 beside a data descriptor",
+      { descriptor: true, local: { size: MARKER, extra: zip64Field(9) } },
+    ],
+    [
+      "another packed size in zip64 beside a data descriptor",
+      { descriptor: true, local: { compressedSize: MARKER, extra: zip64Field(9) } },
+    ],
+    [
+      "an empty zip64 field beside a data descriptor",
+      { descriptor: true, local: { size: MARKER, extra: zip64Field() } },
+    ],
+    [
+      "a size marker and a broken extra field beside a data descriptor",
+      { descriptor: true, local: { size: MARKER, extra: BROKEN } },
+    ],
+  ];
   const differences: [string, Partial<ZipEntry>][] = [
+    ...sizeDifferences,
     ["another name", { local: { name: "other" } }],
     ["another method", { local: { method: 0 } }],
     ["another size", { local: { size: 9 } }],
@@ -774,6 +806,84 @@ describe("AC-32: an entry that is left out", () => {
     const zip = zipOf([entry, ...beside, unused]);
     expect((await reject(zip, options, { writeFile })).code).toBe("zip_inconsistent");
     expect(written).toEqual([]);
+  });
+
+  test.each(sizeDifferences)("AC-32: a file to unpack with %s is rejected", async (_name, change) => {
+    const { written, writeFile } = recordWrites();
+    const zip = zipOf([...beside, { name: "repo/a.ts", content: "a", ...change }]);
+    expect((await reject(zip, options, { writeFile })).code).toBe("zip_inconsistent");
+    expect(written).toEqual([]);
+  });
+
+  // The content "a" has 1 byte and 3 packed bytes, so the order of the two values matters.
+  const both = { size: MARKER, compressedSize: MARKER };
+  const right = zip64Field(1, 3);
+  const joined = (...fields: Uint8Array[]) => Buffer.concat(fields);
+  const names: [string, string][] = [
+    ["a file to unpack", "repo/a.ts"],
+    ["a file that is left out", "repo/node_modules/a.js"],
+  ];
+  const forBoth = (rows: [string, Partial<ZipEntry>][]) =>
+    names.flatMap(([kind, name]) =>
+      rows.map(([what, change]): [string, string, ZipEntry] => [kind, what, { name, content: "a", ...change }]),
+    );
+
+  test.each(
+    forBoth([
+      ["its zip64 values in the wrong order", { local: { ...both, extra: zip64Field(3, 1) } }],
+      ["one zip64 value for two markers", { local: { ...both, extra: zip64Field(1) } }],
+      ["only a packed size marker and both sizes in zip64", { local: { compressedSize: MARKER, extra: right } }],
+      ["half a zip64 value", { local: { size: MARKER, extra: extraField(1, u32(1)) } }],
+      ["a zip64 size that is 4 GB too large", { local: { size: MARKER, extra: extraField(1, u32(1, 1)) } }],
+      ["a zero in zip64 and no data descriptor", { local: { ...both, extra: zip64Field(0, 3) } }],
+      ["two zip64 fields and only the first one right", { local: { ...both, extra: joined(right, zip64Field(1, 9)) } }],
+      ["two zip64 fields and only the last one right", { local: { ...both, extra: joined(zip64Field(9, 3), right) } }],
+      ["two zip64 fields and one of them empty", { local: { ...both, extra: joined(right, zip64Field()) } }],
+      [
+        "two zip64 fields and only one right beside a data descriptor",
+        { descriptor: true, local: { ...both, extra: joined(right, zip64Field(9, 3)) } },
+      ],
+      [
+        "a zero and a wrong value in zip64 beside a data descriptor",
+        { descriptor: true, local: { ...both, extra: zip64Field(0, 9) } },
+      ],
+      ["a size marker in both headers and no zip64 field", { local: { size: MARKER }, central: { size: MARKER } }],
+    ]),
+  )("AC-32: %s with %s is rejected", async (_kind, _what, entry) => {
+    expect((await reject(zipOf([entry, ...beside]))).code).toBe("zip_inconsistent");
+  });
+
+  test.each(
+    forBoth([
+      ["both sizes in zip64", { local: { ...both, extra: right } }],
+      ["only its size in zip64", { local: { size: MARKER, extra: zip64Field(1) } }],
+      ["only its packed size in zip64", { local: { compressedSize: MARKER, extra: zip64Field(3) } }],
+      ["two zip64 fields that are right", { local: { ...both, extra: joined(right, right) } }],
+      ["another extra field in front of zip64", { local: { ...both, extra: joined(extraField(9, u32(9)), right) } }],
+      ["more in its zip64 field than the sizes", { local: { ...both, extra: zip64Field(1, 3, 9) } }],
+      ["no marker and other sizes in zip64", { local: { extra: zip64Field(9, 9) } }],
+      [
+        "only a size marker and another packed size behind the size in zip64",
+        { local: { size: MARKER, extra: zip64Field(1, 9) } },
+      ],
+      ["a broken extra field and no marker", { local: { extra: BROKEN } }],
+      ["zeros beside a data descriptor", { descriptor: true }],
+      ["only its size beside a data descriptor", { descriptor: true, local: { size: 1 } }],
+      [
+        "every value beside a data descriptor",
+        { descriptor: true, local: { crc: crc32("a"), size: 1, compressedSize: 3 } },
+      ],
+      ["markers and no zip64 field beside a data descriptor", { descriptor: true, local: both }],
+      ["both sizes in zip64 beside a data descriptor", { descriptor: true, local: { ...both, extra: right } }],
+      ["zeros in zip64 beside a data descriptor", { descriptor: true, local: { ...both, extra: zip64Field(0, 0) } }],
+      [
+        "only its size in zip64 beside a data descriptor",
+        { descriptor: true, local: { ...both, extra: zip64Field(1, 0) } },
+      ],
+    ]),
+  )("AC-32: %s with %s does not stop the scan", async (_kind, _what, entry) => {
+    const { files } = await accept(zipOf([entry, ...beside]));
+    expect(files).toEqual(entry.name === "repo/a.ts" ? ["a.ts", "ok.ts"] : ["ok.ts"]);
   });
 
   test.each(kinds)("AC-32: %s with a password in the central directory only is rejected", async (_kind, entry) => {

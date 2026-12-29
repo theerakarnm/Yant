@@ -296,15 +296,41 @@ async function readLocalHeader(zip: ZipFile, entry: ListedEntry): Promise<LocalF
   }
 }
 
-/** With a data descriptor the values follow the data, and the header may hold zeros. */
+/**
+ * The CRC and sizes of the local header have to be the ones of the central directory. A size that is a zip64 marker is
+ * read from the zip64 field.
+ */
 function hasSameSizes(header: LocalFileHeader, entry: ListedEntry): boolean {
-  if (header.generalPurposeBitFlag & HAS_DESCRIPTOR) return true;
-  const isSameSize = (local: number, central: number) => local === central || local === ZIP64_MARKER;
-  return (
-    header.crc32 === entry.crc32 &&
-    isSameSize(header.compressedSize, entry.compressedSize) &&
-    isSameSize(header.uncompressedSize, entry.size)
+  const hasDescriptor = (header.generalPurposeBitFlag & HAS_DESCRIPTOR) !== 0;
+  // With a data descriptor the values follow the data, so a 0 in front of it says nothing.
+  const isSame = (local: number, central: number) => local === central || (hasDescriptor && local === 0);
+  if (!isSame(header.crc32, entry.crc32)) return false;
+
+  const inZip64: number[] = []; // What a zip64 field has to hold, in its fixed order: the size, then the packed size.
+  if (header.uncompressedSize === ZIP64_MARKER) inZip64.push(entry.size);
+  else if (!isSame(header.uncompressedSize, entry.size)) return false;
+  if (header.compressedSize === ZIP64_MARKER) inZip64.push(entry.compressedSize);
+  else if (!isSame(header.compressedSize, entry.compressedSize)) return false;
+  if (inZip64.length === 0) return true;
+
+  const fields = readZip64Fields(header);
+  if (fields === undefined) return false;
+  if (fields.length === 0) return hasDescriptor;
+  // Readers differ in which of several fields they use, so each one has to be right.
+  return fields.every(
+    (field) =>
+      field.length >= inZip64.length * 8 &&
+      inZip64.every((central, index) => isSame(Number(field.readBigUInt64LE(index * 8)), central)),
   );
+}
+
+/** Undefined when the extra field is broken, because nobody can say then which fields it has. */
+function readZip64Fields(header: LocalFileHeader): Buffer[] | undefined {
+  try {
+    return parseExtraFields(header.extraField).flatMap(({ id, data }) => (id === ZIP64_FIELD ? [data] : []));
+  } catch {
+    return undefined;
+  }
 }
 
 /**
@@ -318,12 +344,9 @@ function findDescriptorEnd(
   dataEnd: number,
   directoryStart: number,
 ): number | undefined {
-  let isZip64: boolean;
-  try {
-    isZip64 = parseExtraFields(header.extraField).some(({ id }) => id === ZIP64_FIELD);
-  } catch {
-    return undefined; // Nobody can say how long the sizes are.
-  }
+  const fields = readZip64Fields(header);
+  if (fields === undefined) return undefined; // Nobody can say how long the sizes are.
+  const isZip64 = fields.length > 0;
   const descriptorEnd = dataEnd + (isZip64 ? 24 : 16);
   if (descriptorEnd > directoryStart) return undefined;
   const bytes = archive.bytes(dataEnd, descriptorEnd);
