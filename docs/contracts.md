@@ -241,6 +241,7 @@ Use a new `outputKey` for every job, or compare the `jobId`.
 It does not mean that every file was scanned.
 A stage can be `ok` and still have left out files, such as links, files above the size limit and binary files.
 Its `coverageNote` then says so.
+Files under `.git` and `__MACOSX`, and files named `.DS_Store` or `.git`, are left out with no `coverageNote`, because they hold no code of the project.
 
 A score can be high although the scan is not complete, because a tool that did not run finds nothing.
 Always show `score.complete` and the `coverageNote` texts next to the score, also when `score.complete` is `true`.
