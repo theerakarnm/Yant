@@ -38,9 +38,11 @@ export function topFindings(text: string): string[] {
 ```
 
 - `simple` has up to three findings with general texts that name no package, no file and no tool.
+  Of what the scan could not check it has only the counts, in `scope.gaps`: failed, timeout, skipped and partial.
 - `full` has every finding with its location and evidence.
+  It has the same counts, and lists each tool with its status and `coverageNote` in `scope.tools`.
 
-Both have the score, the counts and what the scan could not check.
+Both have the score and the counts of open findings by severity.
 `buildReportModel` throws `ReportInputError` when a finding names evidence that the result does not have.
 
 ## License
