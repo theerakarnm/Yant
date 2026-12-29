@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { linkSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { deflateRawSync } from "node:zlib";
 import { auditResultV1Schema } from "@yant/contracts";
 import {
   comparable,
@@ -16,7 +17,7 @@ import {
   snapshot,
   temp,
 } from "./helpers.ts";
-import { folderEntries, writeZip } from "./zip-writer.ts";
+import { folderEntries, thai874, unicodePath, writeZip, type ZipEntry } from "./zip-writer.ts";
 
 setUpScans();
 
@@ -83,6 +84,52 @@ test.skipIf(skipGitleaks || skipOsv || Bun.which("zip") === null)(
   },
 );
 
+test.skipIf(skipGitleaks || skipOsv)(
+  "AC-35, AC-36: names with a Unicode path field, zips in the zip and locked files that are left out give the same result",
+  async () => {
+    const token = fakeGithubToken();
+    const repo = sampleRepo("leaky", token);
+    mkdirSync(join(repo, "ร้านค้า"));
+    writeFileSync(join(repo, "ร้านค้า/ข้อมูล.ts"), `export const key = "${token}";\n`);
+    const inner = writeZip([{ name: "a.ts", content: "a" }]);
+    writeFileSync(join(repo, "inner.docx"), inner);
+    mkdirSync(join(repo, "node_modules"));
+    const locked: ZipEntry = { name: "node_modules/a.js", method: 0, flags: 0x1, content: "a", data: Buffer.alloc(13) };
+
+    const spellings: Record<string, (path: string) => string | Uint8Array> = {
+      "code page 874": thai874,
+      "question marks": (path) => path.replace(/[^\x20-\x7e]/g, "?"),
+    };
+    const folder = mkdtempSync(join(temp, "zips-"));
+    const zips = Object.entries(spellings).map(([name, spell]) => {
+      const entries = folderEntries(repo).map((entry): ZipEntry => {
+        const path = `${entry.name}`;
+        const extra = unicodePath(spell(path), path);
+        return { ...entry, name: spell(path), local: { extra }, central: { extra } };
+      });
+      const zip = join(folder, name);
+      writeFileSync(zip, writeZip([...entries, locked]));
+      return zip;
+    });
+    const sevenZip = Bun.which("7zz") ?? Bun.which("7z");
+    if (sevenZip !== null) {
+      const zip = join(folder, "7-Zip.zip");
+      const { exitCode } = await run([sevenZip, "a", "-tzip", "-mcu=off", "-mcl=on", zip, "."], { cwd: repo });
+      expect(exitCode).toBe(0);
+      zips.push(zip);
+    }
+
+    const expected = (await scan(repo)).result;
+    expect(expected.findings.map(({ location }) => location?.path).sort()).toEqual(["src/config.ts", "ร้านค้า/ข้อมูล.ts"]);
+    for (const zip of zips) {
+      const { result, stdout, stderr } = await scan(zip);
+      expect(comparable(result), zip).toEqual(comparable(expected));
+      expect(stdout + stderr, zip).not.toContain(token.slice(4, 16));
+    }
+    expect(leftovers()).toEqual([]);
+  },
+);
+
 describe("a rejected input", () => {
   const noFiles = () => mkdtempSync(join(temp, "empty-"));
   const file = (content: string | Uint8Array) => {
@@ -113,6 +160,30 @@ describe("a rejected input", () => {
     [
       "AC-34: a zip with a file named dot",
       () => file(writeZip([{ name: "a.ts" }, { name: ".", content: "x" }])),
+      "zip_unsafe_path",
+      "unsafe file or folder name",
+    ],
+    [
+      "AC-35: a zip with a file behind the packed data of a file that is left out",
+      () => {
+        const data = Buffer.concat([deflateRawSync("a"), unlisted()]);
+        return file(writeZip([{ name: "a.ts" }, { name: "node_modules/a.js", content: "a", data }]));
+      },
+      "zip_inconsistent",
+      "The zip file contradicts itself",
+    ],
+    [
+      "AC-36: a zip with a Unicode path that contradicts the name of a file",
+      () => {
+        const name = "node_modules/a.ts";
+        return file(writeZip([{ name: "a.ts" }, { name, central: { extra: unicodePath(name, "src/a.ts") } }]));
+      },
+      "zip_inconsistent",
+      "The zip file contradicts itself",
+    ],
+    [
+      "AC-36: a zip with an unsafe Unicode path",
+      () => file(writeZip([{ name: "a.ts", local: { extra: unicodePath("a.ts", "../a.ts") } }])),
       "zip_unsafe_path",
       "unsafe file or folder name",
     ],

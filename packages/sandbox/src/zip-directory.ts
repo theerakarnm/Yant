@@ -12,8 +12,8 @@ import {
   isExcludedFile,
   NameRegister,
   readKind,
-  readSegments,
 } from "./zip-names.ts";
+import { findLocalPathProblem, readEntryPath } from "./zip-unicode-path.ts";
 
 const RECORD_BYTES = 46;
 const RECORD_SIGNATURE = 0x02014b50;
@@ -26,7 +26,9 @@ const ZIP64_MARKER = 0xffffffff;
 const ZIP64_FIELD = 0x1;
 
 export const STORED = 0;
-const DEFLATED = 8;
+export const DEFLATED = 8;
+/** Traditional encryption puts these in front of the data. AES has a method of its own. */
+const ENCRYPTION_HEADER_BYTES = 12;
 
 const LOCAL_SIGNATURE = Buffer.from([0x50, 0x4b, 0x03, 0x04]);
 const DESCRIPTOR_SIGNATURE = 0x08074b50;
@@ -42,7 +44,7 @@ export type Checkpoint = () => Promise<void>;
  * What stays in memory of an entry in the central directory. The entry of yauzl can hold almost 200 KB of extra data.
  * One object per entry keeps memory low, so `checkLocalHeaders` fills in the last three values instead of copying it.
  */
-interface ListedEntry {
+export interface ListedEntry {
   /** Only a file to unpack has one, because an archive can have many more entries that are left out. */
   path: string | undefined;
   method: number;
@@ -54,6 +56,8 @@ interface ListedEntry {
   /** Where the central directory has the name, which the local header has to repeat byte by byte. */
   nameStart: number;
   nameEnd: number;
+  /** Where the extra field behind the name ends, which can hold another name. */
+  extraEnd: number;
   dataStart: number;
   /** Where the next entry may start at the earliest, because no two entries may share bytes. */
   minNextStart: number;
@@ -89,12 +93,13 @@ export async function listEntries(
   let fileCount = 0;
   for await (const { entry, recordStart } of readDirectory(archive, end)) {
     await checkpoint();
-    const segments = readSegments(entry.fileNameRaw);
-    if (segments === undefined) throw new RejectedInputError("zip_unsafe_path");
+    const segments = readEntryPath(entry);
+    if (typeof segments === "string") throw new RejectedInputError(segments);
     const kind = readKind(entry);
     // A folder "." adds nothing, but a file or link with such a name would be left out without a note.
     if (segments.length === 0 && kind !== "folder") throw new RejectedInputError("zip_unsafe_path");
     const nameStart = recordStart + RECORD_BYTES;
+    const nameEnd = nameStart + entry.fileNameLength;
     const item: ListedEntry = {
       path: undefined,
       method: entry.compressionMethod,
@@ -104,7 +109,8 @@ export async function listEntries(
       size: entry.uncompressedSize,
       headerStart: entry.relativeOffsetOfLocalHeader,
       nameStart,
-      nameEnd: nameStart + entry.fileNameLength,
+      nameEnd,
+      extraEnd: nameEnd + entry.extraFieldLength,
       dataStart: 0,
       minNextStart: 0,
       searchStart: 0,
@@ -154,7 +160,8 @@ async function findWrapper(
   try {
     for await (const { entry } of readDirectory(archive, end)) {
       await checkpoint();
-      const segments = readSegments(entry.fileNameRaw) ?? [];
+      const segments = readEntryPath(entry);
+      if (typeof segments === "string") continue; // The second pass rejects it.
       const kind = readKind(entry);
       if (segments.length === 0 || kind === "folder" || isMacMetadata(segments, kind)) continue;
       const [top = ""] = segments;
@@ -217,14 +224,14 @@ function isStronglyEncrypted(archive: ArchiveReader, recordStart: number): boole
 
 /**
  * Compares every entry with its local header, and makes sure that no two entries share bytes and that no local header is
- * outside of them. Returns the files to unpack. The data of the other entries is never read.
+ * outside of them. Nothing is unpacked here.
  */
 export async function checkLocalHeaders(
   archive: ArchiveReader,
   end: ArchiveEnd,
   entries: readonly ListedEntry[],
   checkpoint: Checkpoint,
-): Promise<CheckedFile[]> {
+): Promise<void> {
   const zip = await openZip(archive);
   let checkedCount = 0;
   let coveredBytes = 0;
@@ -236,11 +243,15 @@ export async function checkLocalHeaders(
       failure = new RejectedInputError("zip_corrupt");
       break;
     }
+    const central = readCentralName(archive, entry);
+    const pathProblem = findLocalPathProblem(header, central);
+    if (pathProblem !== undefined) throw new RejectedInputError(pathProblem);
     const isSame =
-      header.fileName.equals(archive.bytes(entry.nameStart, entry.nameEnd)) &&
+      header.fileName.equals(central.fileName) &&
       header.compressionMethod === entry.method &&
       (header.generalPurposeBitFlag & ENCRYPTION_BITS) === entry.encryption &&
-      hasSameSizes(header, entry);
+      hasSameSizes(header, entry) &&
+      hasStoredSize(entry);
     const dataEnd = header.fileDataStart + entry.compressedSize;
     // More bytes than there are: some are shared. Seen here, because many entries can point at one large header.
     coveredBytes += dataEnd - entry.headerStart;
@@ -271,19 +282,43 @@ export async function checkLocalHeaders(
     gapStart = entry.searchStart;
   }
   await checkGap(archive, gapStart, end.directoryStart, checkpoint);
-  return entries.filter(isFileToUnpack);
 }
 
-const isFileToUnpack = (entry: ListedEntry): entry is CheckedFile => entry.path !== undefined;
+export const isFileToUnpack = (entry: ListedEntry): entry is CheckedFile => entry.path !== undefined;
 
 /** Bytes that belong to no entry are allowed, but a local header in them is a file that another reader could see. */
 async function checkGap(archive: ArchiveReader, start: number, end: number, checkpoint: Checkpoint): Promise<void> {
+  if (await hasLocalSignature(archive, start, end, checkpoint)) throw new RejectedInputError("zip_inconsistent");
+}
+
+async function hasLocalSignature(
+  archive: ArchiveReader,
+  start: number,
+  end: number,
+  checkpoint: Checkpoint,
+): Promise<boolean> {
   // The chunks overlap, or a signature on the border of two would be missed.
   for (let at = start; end - at >= LOCAL_SIGNATURE.length; at += CHUNK_BYTES - LOCAL_SIGNATURE.length + 1) {
     await checkpoint();
-    const chunk = archive.bytes(at, Math.min(at + CHUNK_BYTES, end));
-    if (chunk.includes(LOCAL_SIGNATURE)) throw new RejectedInputError("zip_inconsistent");
+    if (archive.bytes(at, Math.min(at + CHUNK_BYTES, end)).includes(LOCAL_SIGNATURE)) return true;
   }
+  return false;
+}
+
+/** Whether a local header starts in the packed data. It can end behind it, where the archive always has more bytes. */
+export const hasSignatureInData = (archive: ArchiveReader, entry: ListedEntry, checkpoint: Checkpoint) =>
+  hasLocalSignature(
+    archive,
+    entry.dataStart,
+    entry.dataStart + entry.compressedSize + LOCAL_SIGNATURE.length - 1,
+    checkpoint,
+  );
+
+/** Read again, because keeping it for every entry would take too much memory. */
+function readCentralName(archive: ArchiveReader, { nameStart, nameEnd, extraEnd }: ListedEntry) {
+  const bytes = archive.bytes(nameStart, extraEnd);
+  const nameLength = nameEnd - nameStart;
+  return { fileName: bytes.subarray(0, nameLength), extraField: bytes.subarray(nameLength) };
 }
 
 async function readLocalHeader(zip: ZipFile, entry: ListedEntry): Promise<LocalFileHeader | undefined> {
@@ -322,6 +357,11 @@ function hasSameSizes(header: LocalFileHeader, entry: ListedEntry): boolean {
       field.length >= inZip64.length * 8 &&
       inZip64.every((central, index) => isSame(Number(field.readBigUInt64LE(index * 8)), central)),
   );
+}
+
+/** Stored data is as long as the file, so more of it would be bytes that no reader of the file sees. */
+function hasStoredSize({ method, encryption, compressedSize, size }: ListedEntry): boolean {
+  return method !== STORED || compressedSize === size + (encryption === 0 ? 0 : ENCRYPTION_HEADER_BYTES);
 }
 
 /** Undefined when the extra field is broken, because nobody can say then which fields it has. */

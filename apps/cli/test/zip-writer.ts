@@ -203,6 +203,14 @@ export function extraField(id: number, ...data: Uint8Array[]): Buffer {
   return Buffer.concat([u16(id, content.length), content]);
 }
 
+/** A Unicode path field for a header with this name. The CRC in it says which name it belongs to. */
+export const unicodePath = (name: string | Uint8Array, path: string | Uint8Array, version = 1) =>
+  extraField(0x7075, Buffer.from([version]), u32(crc32(name)), Buffer.from(path));
+
+/** Thai text in code page 874, which old Windows tools write as the name of an entry. */
+export const thai874 = (text: string) =>
+  Buffer.from(Array.from(text, (char) => (char < "\x80" ? char.charCodeAt(0) : char.charCodeAt(0) - 0xe00 + 0xa0)));
+
 function u16(...values: number[]): Buffer {
   const bytes = Buffer.alloc(values.length * 2);
   for (const [index, value] of values.entries()) bytes.writeUInt16LE(value, index * 2);
