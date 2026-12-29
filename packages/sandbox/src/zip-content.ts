@@ -3,9 +3,7 @@ import { crc32, createInflateRaw, inflateRawSync } from "node:zlib";
 import type { ArchiveReader } from "./archive-reader.ts";
 import { RejectedInputError } from "./input-error.ts";
 import { BINARY_PROBE_BYTES, isBinary } from "./source-copy.ts";
-import { type CheckedFile, type Checkpoint, STORED } from "./zip-directory.ts";
-
-const CHUNK_BYTES = 64 * 1024;
+import { CHUNK_BYTES, type CheckedFile, type Checkpoint, STORED } from "./zip-directory.ts";
 
 /**
  * Unpacks one file into `buffer`, which has room for the largest file allowed, and returns the part that it fills. One
