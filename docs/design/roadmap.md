@@ -55,6 +55,7 @@ Every step also needs this:
 - [ ] CI fails when a frozen v1 schema changes.
       Today it fails when a schema file does not match its source or when a golden sample breaks, which does not catch every change.
 - [ ] A license is chosen, and the packages install from the registry in an empty project.
+      The license is chosen (Apache-2.0), but the install from the registry in an empty project is not proven yet.
 
 ## 4. Golden fixtures, then Semgrep rules and quick config checks
 
