@@ -61,6 +61,7 @@ async function reject(path: string, options?: PrepareOptions, ports?: Partial<Pr
 type Code = RejectedInputError["code"];
 const ok: ZipEntry = { name: "ok.ts", content: "ok" };
 const LINK = 0o120777;
+const FOLDER = 0o040755;
 
 /** Prepares an archive that has to be accepted, and says what is in the workspace. */
 async function accept(path: string, options?: PrepareOptions, ports?: Partial<PreparePorts>) {
@@ -542,6 +543,25 @@ describe("names in a zip", () => {
     },
   );
 
+  test.each<[string, ZipEntry]>([
+    ["a plain file named dot", { name: ".", content: "x" }],
+    ["a file named dot slash dot", { name: "./.", content: "x" }],
+    ["a file named dot without type bits", { name: ".", content: "x", mode: 0, madeBy: 0 }],
+    ["a link named dot", { name: ".", content: "ok.ts", mode: LINK }],
+    ["a link named dot slash dot", { name: "./.", content: "ok.ts", mode: LINK }],
+  ])("AC-34: %s is rejected", async (_name, entry) => {
+    for (const entries of [[ok, entry], [entry], [entry, { name: "repo/a.ts" }]]) {
+      expect((await reject(zipOf(entries))).code).toBe("zip_unsafe_path");
+    }
+  });
+
+  test("AC-34: a folder named dot is ignored, with and without a wrapper folder", async () => {
+    for (const name of ["./", "././", ".//"]) {
+      expect((await accept(zipOf([{ name, mode: FOLDER }, ok]))).files).toEqual(["ok.ts"]);
+      expect((await accept(zipOf([{ name, mode: FOLDER }, { name: "repo/ok.ts" }]))).files).toEqual(["ok.ts"]);
+    }
+  });
+
   test("AC-5: the same file twice is rejected, also through another spelling of the path", async () => {
     for (const name of ["a/b.ts", "a//b.ts", "./a/./b.ts"]) {
       expect((await reject(zipOf([ok, { name: "a/b.ts", content: "1" }, { name, content: "2" }]))).code).toBe(
@@ -713,7 +733,6 @@ describe("an archive that contradicts itself", () => {
 });
 
 describe("AC-30: a folder entry that contradicts itself", () => {
-  const FOLDER = 0o040755;
   const token = ["gh", "p_"].join("") + crypto.randomUUID().replaceAll("-", "").padEnd(36, "0");
   const content = `export const key = "${token}";`;
   const saysEmpty = { local: { size: 0 }, central: { size: 0 } };
@@ -749,7 +768,6 @@ describe("AC-30: a folder entry that contradicts itself", () => {
     ["a folder entry of deflated empty data", { name: "src/", mode: FOLDER, method: 8 }],
     ["a folder entry without type bits", { name: "src/", mode: 0, madeBy: 0 }],
     ["an empty dot folder", { name: "./", mode: FOLDER }],
-    ["a plain file named dot", { name: ".", content: "x" }],
   ])("AC-30: %s does not stop the scan", async (_name, entry) => {
     const { files, coverageNote } = await accept(zipOf([entry, ok]));
     expect({ files, coverageNote }).toEqual({ files: ["ok.ts"], coverageNote: undefined });

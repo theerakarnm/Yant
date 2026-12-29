@@ -96,6 +96,8 @@ Then it unpacks one file at a time into memory, compares the size and the checks
 - One problem in these steps rejects the whole archive.
   The steps run in the order above, and the first problem found decides which code the host gets.
   So a problem in the central directory wins over one in the local header of an earlier entry.
+- A file or link named `.` or `./.` has an unsafe name, because nothing is left of it.
+  A folder named `./` is ignored, because some tools list the folder they pack like this.
 - Only new regular files with mode `0600` are written.
   A link or a special file is left out with a note.
 - A single top-level folder around all the content does not show up in the paths.

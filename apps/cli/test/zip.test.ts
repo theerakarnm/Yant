@@ -64,6 +64,12 @@ describe("a rejected input", () => {
   test.each([
     ["a file that is not a zip", () => file("no zip"), "input_not_zip", "The file is not a zip file."],
     ["an unsafe zip", () => file(writeZip([{ name: "../a.ts" }])), "zip_unsafe_path", "unsafe file or folder name"],
+    [
+      "AC-34: a zip with a file named dot",
+      () => file(writeZip([{ name: "a.ts" }, { name: ".", content: "x" }])),
+      "zip_unsafe_path",
+      "unsafe file or folder name",
+    ],
     ["a directory without files", noFiles, "input_no_files", "There are no files to scan."],
   ])("%s ends with exit code 3, its code and nothing on stdout or in --out", async (_name, input, code, message) => {
     const folder = mkdtempSync(join(temp, "out-"));

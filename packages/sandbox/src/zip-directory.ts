@@ -72,11 +72,13 @@ export async function listFiles(
     await checkpoint();
     const segments = readSegments(entry.fileNameRaw);
     if (segments === undefined) throw new RejectedInputError("zip_unsafe_path");
+    const kind = readKind(entry);
+    // A folder "." adds nothing, but a file or link with such a name would be left out without a note.
+    if (segments.length === 0 && kind !== "folder") throw new RejectedInputError("zip_unsafe_path");
     // Must run before the two lines below, because they would hide such an entry named "." or like the wrapper.
     if (isContradictoryFolder(entry, segments)) throw new RejectedInputError("zip_inconsistent");
     if (wrapper !== undefined && segments[0] === wrapper) segments.shift();
     if (segments.length === 0) continue;
-    const kind = readKind(entry);
     if (kind !== "folder") hasContent = true;
 
     const excludedFolder = findExcludedFolder(segments, kind);
