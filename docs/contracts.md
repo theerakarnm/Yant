@@ -261,12 +261,12 @@ They hold nothing from the input, not even a file name.
 | `zip_too_large` | See [Limits](#limits). |
 | `zip_truncated` | The end of the archive is missing, or there are more than about 65 KB of extra bytes after the end. |
 | `zip_corrupt` | The archive or its data cannot be read, a checksum is wrong, or there are up to about 65 KB of extra bytes after the end. |
-| `zip_encrypted` | A file is encrypted; in folders that are left out only strong encryption counts. |
-| `zip_unsupported_method` | A file is neither stored nor compressed with deflate. |
+| `zip_encrypted` | A file is encrypted. An encrypted entry that is left out counts only with strong encryption, or when its data could hold a file that is not listed. |
+| `zip_unsupported_method` | A file is neither stored nor compressed with deflate. An entry that is left out counts only when its data could hold a file that is not listed. |
 | `zip_unsafe_path` | A name is empty, is absolute, or has a `..` part, a backslash or a NUL, also in a folder that is left out. |
 | `zip_path_too_long` | See [Limits](#limits). |
 | `zip_too_many_entries` | See [Limits](#limits). |
-| `zip_inconsistent` | Two parts of the archive say different things, files share data, or a folder entry holds data. |
+| `zip_inconsistent` | Two parts of the archive say different things, such as the two headers of an entry or the end of its data and its packed size. Also when entries share data, a folder entry holds data, or the archive holds a file that it does not list. |
 | `zip_duplicate_name` | Two files have the same path, or one path is a file and a folder. |
 | `zip_case_collision` | Names differ only in upper and lower case, and the disk cannot keep both. |
 | `input_too_many_files` | See [Limits](#limits). |

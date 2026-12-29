@@ -3,7 +3,22 @@ import { crc32, createInflateRaw, inflateRawSync } from "node:zlib";
 import type { ArchiveReader } from "./archive-reader.ts";
 import { RejectedInputError } from "./input-error.ts";
 import { BINARY_PROBE_BYTES, isBinary } from "./source-copy.ts";
-import { CHUNK_BYTES, type CheckedFile, type Checkpoint, STORED } from "./zip-directory.ts";
+import {
+  CHUNK_BYTES,
+  type CheckedFile,
+  type Checkpoint,
+  DEFLATED,
+  hasSignatureInData,
+  type ListedEntry,
+  STORED,
+} from "./zip-directory.ts";
+
+/** What zlib returns with `info`, which the types of Node leave out. */
+interface Inflated {
+  buffer: Buffer;
+  engine: { bytesWritten: number };
+}
+const isInflated = (result: object): result is Inflated => "engine" in result;
 
 /**
  * Unpacks one file into `buffer`, which has room for the largest file allowed, and returns the part that it fills. One
@@ -32,16 +47,40 @@ export async function readContent(
   return content;
 }
 
-async function* unpack(archive: ArchiveReader, file: CheckedFile): AsyncGenerator<Buffer> {
-  const packed = readChunks(archive, file.dataStart, file.dataStart + file.compressedSize);
-  if (file.method === STORED) {
+/**
+ * Looks for a local header in the packed data of an entry that is not read to its end: another reader could see a file
+ * there. A zip in the zip has some too, so only data behind the end of the deflate stream is a contradiction.
+ */
+export async function checkUnreadData(
+  archive: ArchiveReader,
+  entry: ListedEntry,
+  checkpoint: Checkpoint,
+): Promise<void> {
+  if (entry.method === STORED) return; // `checkLocalHeaders` compared its two sizes.
+  if (!(await hasSignatureInData(archive, entry, checkpoint))) return;
+  if (entry.encryption !== 0) throw new RejectedInputError("zip_encrypted");
+  if (entry.method !== DEFLATED) throw new RejectedInputError("zip_unsupported_method");
+  try {
+    for await (const _chunk of unpack(archive, entry)) await checkpoint();
+  } catch (error) {
+    const isDamaged = error instanceof RejectedInputError && error.code === "zip_corrupt";
+    // Nobody can say where such a stream ends.
+    throw isDamaged ? new RejectedInputError("zip_inconsistent") : error;
+  }
+}
+
+/** Throws behind the last chunk when the packed data goes on after the end of the deflate stream. */
+async function* unpack(archive: ArchiveReader, entry: ListedEntry): AsyncGenerator<Buffer> {
+  const packed = readChunks(archive, entry.dataStart, entry.dataStart + entry.compressedSize);
+  if (entry.method === STORED) {
     yield* packed;
     return;
   }
-  if (file.compressedSize === 0) return; // Some tools write an empty file like this, and zlib calls it an error.
-  const small = inflateSmall(archive, file);
+  if (entry.compressedSize === 0) return; // Some tools write an empty file like this, and zlib calls it an error.
+  const small = inflateSmall(archive, entry);
   if (small !== undefined) {
-    yield small;
+    yield small.content;
+    checkStreamEnd(small.usedBytes, entry);
     return;
   }
   const source = Readable.from(packed);
@@ -56,17 +95,25 @@ async function* unpack(archive: ArchiveReader, file: CheckedFile): AsyncGenerato
     source.destroy();
     inflater.destroy();
   }
+  checkStreamEnd(inflater.bytesWritten, entry);
+}
+
+/** zlib leaves bytes behind the end of the stream unread, without an error. */
+function checkStreamEnd(usedBytes: number, entry: ListedEntry): void {
+  if (usedBytes !== entry.compressedSize) throw new RejectedInputError("zip_inconsistent");
 }
 
 /**
  * A stream passes every chunk to another thread, which takes most of the time when a project has thousands of small
  * files. Undefined when the file is larger or something is wrong with it: the stream then finds out what.
  */
-function inflateSmall(archive: ArchiveReader, file: CheckedFile): Buffer | undefined {
-  if (file.compressedSize > CHUNK_BYTES || file.size > CHUNK_BYTES) return undefined;
-  const packed = archive.bytes(file.dataStart, file.dataStart + file.compressedSize);
+function inflateSmall(archive: ArchiveReader, entry: ListedEntry): { content: Buffer; usedBytes: number } | undefined {
+  if (entry.compressedSize > CHUNK_BYTES || entry.size > CHUNK_BYTES) return undefined;
+  const packed = archive.bytes(entry.dataStart, entry.dataStart + entry.compressedSize);
   try {
-    return inflateRawSync(packed, { maxOutputLength: Math.max(1, file.size) });
+    // Not the declared size, because it can be wrong for an entry that is left out.
+    const result: object = inflateRawSync(packed, { info: true, maxOutputLength: CHUNK_BYTES });
+    return isInflated(result) ? { content: result.buffer, usedBytes: result.engine.bytesWritten } : undefined;
   } catch {
     return undefined;
   }

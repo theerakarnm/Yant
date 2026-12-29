@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { linkSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { deflateRawSync } from "node:zlib";
 import { auditResultV1Schema } from "@yant/contracts";
 import {
   comparable,
@@ -115,6 +116,15 @@ describe("a rejected input", () => {
       () => file(writeZip([{ name: "a.ts" }, { name: ".", content: "x" }])),
       "zip_unsafe_path",
       "unsafe file or folder name",
+    ],
+    [
+      "AC-35: a zip with a file behind the packed data of a file that is left out",
+      () => {
+        const data = Buffer.concat([deflateRawSync("a"), unlisted()]);
+        return file(writeZip([{ name: "a.ts" }, { name: "node_modules/a.js", content: "a", data }]));
+      },
+      "zip_inconsistent",
+      "The zip file contradicts itself",
     ],
     ["a directory without files", noFiles, "input_no_files", "There are no files to scan."],
   ])("%s ends with exit code 3, its code and nothing on stdout or in --out", async (_name, input, code, message) => {

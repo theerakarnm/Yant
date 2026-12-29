@@ -92,6 +92,10 @@ function recordWrites() {
 
 const text = (content: string) => Buffer.from(content).toString("base64");
 
+/** Deflate that keeps the first part readable, so a zip in it still has its signatures. */
+const storedThenDeflated = (first: Buffer, rest: Buffer) =>
+  Buffer.concat([deflateRawSync(first, { level: 0, finishFlush: constants.Z_SYNC_FLUSH }), deflateRawSync(rest)]);
+
 describe("a zip and a directory with the same files", () => {
   const big = "x".repeat(2000);
   const files: Record<string, string> = {
@@ -329,7 +333,7 @@ describe("a zip bomb", () => {
     expect(written).toEqual([]);
   });
 
-  test("AC-4: memory does not grow with the size of a bomb", async () => {
+  test("AC-4, AC-35: memory does not grow with the size of a bomb", async () => {
     const script = join(temp, "prepare.ts");
     writeFileSync(
       script,
@@ -350,6 +354,8 @@ describe("a zip bomb", () => {
     const bombs: [string, string][] = [
       ["zip_inconsistent", zipOf([{ name: "a.txt", content: large, local: small, central: small }])],
       ["input_no_files", zipOf([{ name: "a.txt", content: large }])],
+      // The signature in its packed data makes the engine look for the end of this one.
+      ["input_no_files", zipOf([{ name: "a.txt", content: large, data: storedThenDeflated(writeZip([ok]), large) }])],
       ["input_too_large", zipOf(Array.from({ length: 41 }, (_, index) => ({ name: `${index}.txt`, content: full })))],
     ];
     const clean = await measure(zipOf([ok]));
@@ -734,18 +740,20 @@ describe("an archive that contradicts itself", () => {
   });
 });
 
+/** One entry of each kind that is left out when `maxFileBytes` is 100. */
+const leftOut: [string, ZipEntry][] = [
+  ["a file in an excluded folder", { name: "node_modules/a.js", content: "a" }],
+  ["a file in an excluded folder without a note", { name: ".git/config", content: "a" }],
+  ["an excluded file", { name: ".DS_Store", content: "a" }],
+  ["a link", { name: "link", content: "ok.ts", mode: LINK }],
+  ["a file that is too large", { name: "big.txt", content: "x".repeat(101) }],
+  ["a folder", { name: "src/", mode: FOLDER }],
+  ["the wrapper folder", { name: "repo/", mode: FOLDER }],
+  ["a dot folder", { name: "./", mode: FOLDER }],
+];
+
 describe("AC-32: an entry that is left out", () => {
   const options = { maxFileBytes: 100 };
-  const kinds: [string, ZipEntry][] = [
-    ["a file in an excluded folder", { name: "node_modules/a.js", content: "a" }],
-    ["a file in an excluded folder without a note", { name: ".git/config", content: "a" }],
-    ["an excluded file", { name: ".DS_Store", content: "a" }],
-    ["a link", { name: "link", content: "ok.ts", mode: LINK }],
-    ["a file that is too large", { name: "big.txt", content: "x".repeat(101) }],
-    ["a folder", { name: "src/", mode: FOLDER }],
-    ["the wrapper folder", { name: "repo/", mode: FOLDER }],
-    ["a dot folder", { name: "./", mode: FOLDER }],
-  ];
   const MARKER = 0xffffffff;
   const BROKEN = Buffer.from([1, 0, 99, 0, 1]);
   /** A zip64 field with these values. */
@@ -794,7 +802,7 @@ describe("AC-32: an entry that is left out", () => {
   const unused = Buffer.alloc(100); // Leaves room, so the entries together are not larger than the archive.
 
   test.each(
-    kinds.flatMap(([kind, entry]) =>
+    leftOut.flatMap(([kind, entry]) =>
       [...differences, ["shared bytes", intoTheNext] as const].map(([name, change]): [string, string, ZipEntry] => [
         kind,
         name,
@@ -886,18 +894,18 @@ describe("AC-32: an entry that is left out", () => {
     expect(files).toEqual(entry.name === "repo/a.ts" ? ["a.ts", "ok.ts"] : ["ok.ts"]);
   });
 
-  test.each(kinds)("AC-32: %s with a password in the central directory only is rejected", async (_kind, entry) => {
+  test.each(leftOut)("AC-32: %s with a password in the central directory only is rejected", async (_kind, entry) => {
     const zip = zipOf([{ ...entry, flags: 0x1, local: { flags: 0 } }, ...beside]);
     // A password on a file that is only too large is a rejection of its own, also when both headers have it.
     expect((await reject(zip, options)).code).toBe(entry.name === "big.txt" ? "zip_encrypted" : "zip_inconsistent");
   });
 
-  test.each(kinds)("AC-32: %s with data that runs into the directory is rejected", async (_kind, entry) => {
+  test.each(leftOut)("AC-32: %s with data that runs into the directory is rejected", async (_kind, entry) => {
     const zip = zipOf([...beside, unused, { ...entry, ...intoTheNext }]);
     expect((await reject(zip, options)).code).toBe("zip_inconsistent");
   });
 
-  test.each(kinds)("AC-32: %s with a local header that is something else is damage", async (_kind, entry) => {
+  test.each(leftOut)("AC-32: %s with a local header that is something else is damage", async (_kind, entry) => {
     const zip = zipOf([...beside, { ...entry, central: { offset: 1 } }]);
     expect((await reject(zip, options)).code).toBe("zip_corrupt");
   });
@@ -1082,6 +1090,241 @@ describe("AC-33: bytes that belong to no entry", () => {
   test("AC-33: nothing is searched behind a local header that cannot be read", async () => {
     const damaged: ZipEntry = { name: "damaged.ts", central: { offset: 1 } };
     expect((await reject(zipOf([ok, file, damaged]))).code).toBe("zip_corrupt");
+  });
+});
+
+describe("AC-35: bytes behind the packed data of an entry", () => {
+  const CHUNK = 64 * 1024;
+  const options = { maxFileBytes: 200_000 };
+  const single = writeZip([{ name: "src/key.ts", content: `export const key = "${token}";`, method: 0 }]);
+  /** A local header with its data, which no central directory lists. */
+  const file = single.subarray(0, single.readUInt32LE(single.length - 6));
+  const SIGNATURE = file.subarray(0, 4);
+  /** Does not get smaller, so the packed size follows the length. */
+  const noise = Buffer.concat(
+    Array.from({ length: 5000 }, (_, index) => createHash("sha256").update(`${index}`).digest()),
+  );
+  const png = (length: number) => Buffer.concat([Buffer.from("\0"), noise.subarray(0, length)]);
+  const read: [string, ZipEntry][] = [
+    ["a file", { name: "a.ts", content: "a" }],
+    ["an empty file", { name: "a.ts" }],
+    ["a file over 64 KB", { name: "a.ts", content: noise.subarray(0, CHUNK + 1) }],
+    ["a file over 64 KB only when unpacked", { name: "a.ts", content: Buffer.alloc(CHUNK + 1, "ok") }],
+  ];
+  const binary: [string, ZipEntry][] = [
+    ["a binary file", { name: "a.png", content: "\0" }],
+    ["a binary file over 64 KB", { name: "a.png", content: png(150_000) }],
+  ];
+  const skipped: [string, ZipEntry][] = leftOut.map(([kind, entry]) =>
+    entry.name === "big.txt" ? [kind, { ...entry, content: Buffer.alloc(200_001, "x") }] : [kind, entry],
+  );
+  const unread = [...binary, ...skipped];
+  const deflate = ({ content = "" }: ZipEntry, ...behind: Uint8Array[]) =>
+    Buffer.concat([deflateRawSync(content), ...behind]);
+  const withDescriptor = [false, true];
+  /** The entry comes first, so nothing may be written before its problem is found. */
+  async function rejectFirst(entries: (ZipEntry | Uint8Array)[], code: Code) {
+    const { written, writeFile } = recordWrites();
+    const error = await reject(zipOf([...entries, { name: "repo/ok.ts" }]), options, { writeFile });
+    expect(error.code).toBe(code);
+    expect(written).toEqual([]);
+    expect(Bun.inspect(error, { depth: 10 })).not.toContain(token);
+  }
+  const list = async (...entries: (ZipEntry | Uint8Array)[]) => (await accept(zipOf([...entries, ok]), options)).files;
+
+  test.each(
+    [...read, ...unread].flatMap(([kind, entry]) =>
+      withDescriptor.map((descriptor): [string, string, ZipEntry] => [
+        kind,
+        descriptor ? "with a data descriptor" : "without a data descriptor",
+        { ...entry, descriptor, data: deflate(entry, file) },
+      ]),
+    ),
+  )("AC-35: a local file in the packed size of %s %s is rejected", async (_kind, _descriptor, entry) => {
+    await rejectFirst([entry], "zip_inconsistent");
+  });
+
+  test.each(read)("AC-35: one more byte in the packed size of %s is rejected", async (_kind, entry) => {
+    await rejectFirst([{ ...entry, data: deflate(entry, Buffer.from("x")) }], "zip_inconsistent");
+  });
+
+  test("AC-35: surplus that starts with a new chunk of the archive is rejected", async () => {
+    // Deflate without compression adds 5 bytes for each of its blocks.
+    const lengths = Array.from({ length: 60 }, (_, index) => CHUNK - index);
+    const stream = (length: number) => deflateRawSync(noise.subarray(0, length), { level: 0 });
+    const length = lengths.find((length) => stream(length).length === CHUNK) ?? Number.NaN;
+    const entry = { name: "a.ts", content: noise.subarray(0, length), data: stream(length) };
+    expect(entry.data).toHaveLength(CHUNK);
+    expect(await list(entry)).toEqual(["a.ts", "ok.ts"]);
+    for (const surplus of [1, 3 * CHUNK]) {
+      await rejectFirst([{ ...entry, data: Buffer.concat([entry.data, Buffer.alloc(surplus)]) }], "zip_inconsistent");
+    }
+  });
+
+  test("AC-35: surplus comes before a wrong CRC", async () => {
+    for (const [, entry] of read) {
+      const data = deflate(entry, Buffer.from("x"));
+      await rejectFirst([{ ...entry, data, local: { crc: 1 }, central: { crc: 1 } }], "zip_inconsistent");
+    }
+  });
+
+  test.each(unread)("AC-35: surplus without a signature in %s does not stop the scan", async (_kind, entry) => {
+    for (const surplus of [Buffer.from("x"), SIGNATURE.subarray(0, 3), Buffer.alloc(2 * CHUNK)]) {
+      expect(await list({ ...entry, data: deflate(entry, surplus) })).toEqual(["ok.ts"]);
+    }
+  });
+
+  test.each([1, 2, 3])(
+    "AC-35: a signature that starts %d bytes before the end of the packed data counts",
+    async (inside) => {
+      const [start, rest] = [SIGNATURE.subarray(0, inside), SIGNATURE.subarray(inside)];
+      for (const [, entry] of unread) {
+        await rejectFirst([{ ...entry, data: deflate(entry, start) }, rest], "zip_inconsistent");
+        expect(await list({ ...entry, data: deflate(entry, start) }, Buffer.from("x"), rest)).toEqual(["ok.ts"]);
+      }
+      // The same bytes, but here they are the end of the stream.
+      const content = Buffer.concat([noise.subarray(0, 10), start]);
+      const data = deflateRawSync(content, { level: 0 });
+      expect(data.subarray(-inside).equals(start)).toBe(true);
+      expect(await list({ name: "node_modules/a.js", content, data }, rest)).toEqual(["ok.ts"]);
+    },
+  );
+
+  test.each([1, 2, 3])("AC-35: a signature with %d bytes in the first chunk is found", async (inFirst) => {
+    for (const [, entry] of [...binary.slice(0, 1), ...skipped]) {
+      const start = deflate(entry);
+      const filler = Buffer.alloc(CHUNK - start.length - inFirst);
+      await rejectFirst([{ ...entry, data: Buffer.concat([start, filler, file]) }], "zip_inconsistent");
+    }
+  });
+
+  test("AC-35: a signature in left out data that is not deflate, or stops too early, is rejected", async () => {
+    const cut = deflateRawSync(single, { level: 0 }).subarray(0, -1);
+    const broken = Buffer.concat([Buffer.from([0xff]), file]);
+    for (const [, entry] of unread.filter(([, { name }]) => name !== "a.png")) {
+      for (const data of [cut, broken]) await rejectFirst([{ ...entry, data }], "zip_inconsistent");
+    }
+    // The NUL comes out of the inflater before the damage does.
+    const damaged = storedThenDeflated(png(150_000), Buffer.alloc(0)).subarray(0, -2);
+    const data = Buffer.concat([damaged, Buffer.from([0xff]), file]);
+    await rejectFirst([{ name: "a.png", content: png(150_000), data }], "zip_inconsistent");
+  });
+
+  test.each<[string, Partial<ZipEntry>, Code]>([
+    ["a password", { flags: 0x1 }, "zip_encrypted"],
+    ["AES encryption", { flags: 0x1, method: 99 }, "zip_encrypted"],
+    ["an unknown method", { method: 12 }, "zip_unsupported_method"],
+  ])("AC-35: a signature in left out data with %s cannot be checked", async (_name, change, code) => {
+    // A file that is only too large has to be readable anyway.
+    for (const [, entry] of skipped.filter(([, { name }]) => name !== "big.txt")) {
+      const content = Buffer.from(entry.content ?? "");
+      await rejectFirst([{ ...entry, ...change, data: Buffer.concat([content, file]) }], code);
+      expect(await list({ ...entry, ...change, data: Buffer.concat([content, Buffer.from("x")]) })).toEqual(["ok.ts"]);
+    }
+  });
+
+  const inner = writeZip([{ name: "x.ts", content: noise.subarray(0, 1000) }]);
+  const large = Buffer.concat([inner, noise.subarray(0, 100_000)]);
+  const plain = (content: Buffer) => deflateRawSync(content, { level: 0 });
+  const packings: [string, Partial<ZipEntry>][] = [
+    ["stored", { content: inner, method: 0 }],
+    ["stored, with a data descriptor", { content: inner, method: 0, descriptor: true }],
+    ["deflated", { content: inner, data: plain(inner) }],
+    ["deflated, with a data descriptor", { content: inner, data: plain(inner), descriptor: true }],
+    ["deflated and over 64 KB", { content: large, data: plain(large) }],
+    [
+      "deflated and over 64 KB only when unpacked",
+      {
+        content: Buffer.concat([inner, Buffer.alloc(150_000)]),
+        data: storedThenDeflated(inner, Buffer.alloc(150_000)),
+      },
+    ],
+  ];
+  test.each(packings)("AC-35: a zip in the zip that is %s does not stop the scan", async (_name, packing) => {
+    expect(Buffer.from(packing.data ?? packing.content ?? "").includes(SIGNATURE)).toBe(true);
+    expect(await list({ ...packing, name: "inner.docx" })).toEqual(["inner.docx", "ok.ts"]);
+    for (const name of ["inner.zip", "node_modules/a.tgz", ".git/x", ".DS_Store"]) {
+      expect(await list({ ...packing, name })).toEqual(["ok.ts"]);
+    }
+    expect(await list({ ...packing, name: "link", mode: LINK })).toEqual(["ok.ts"]);
+    const small = await accept(zipOf([{ ...packing, name: "inner.docx" }, ok]), { maxFileBytes: 100 });
+    expect(small.omittedFiles).toEqual(["inner.docx"]);
+  });
+
+  test("AC-35: only the end of left out data counts, not its size or CRC", async () => {
+    const lie = { crc: 7, size: 7 };
+    for (const [, packing] of packings.slice(2)) {
+      expect(await list({ ...packing, name: "node_modules/a.js", local: lie, central: lie })).toEqual(["ok.ts"]);
+    }
+  });
+
+  const stored: [string, ZipEntry][] = [
+    ...read,
+    ...skipped.filter(([, { name = "" }]) => !Buffer.from(name).toString().endsWith("/")),
+  ].map(([kind, entry]) => [kind, { ...entry, method: 0 }]);
+  test.each(stored)("AC-35: %s that is stored with two different sizes is rejected", async (_kind, entry) => {
+    const size = Buffer.byteLength(entry.content ?? "");
+    for (const descriptor of withDescriptor) {
+      for (const packed of [size + 1, size + 12, size + file.length]) {
+        const data = Buffer.concat([Buffer.from(entry.content ?? ""), Buffer.alloc(packed - size)]);
+        await rejectFirst([{ ...entry, descriptor, data }], "zip_inconsistent");
+      }
+    }
+  });
+
+  test("AC-35: a stored folder with packed data is rejected", async () => {
+    for (const name of ["src/", "node_modules/", "./"]) {
+      await rejectFirst([{ name, mode: FOLDER, method: 0, data: file }], "zip_inconsistent");
+    }
+  });
+
+  test("AC-35: stored sizes are compared before anything is unpacked", async () => {
+    const corrupt: ZipEntry = { name: "repo/a.ts", local: { crc: 1 }, central: { crc: 1 } };
+    await rejectFirst([corrupt, { name: "node_modules/a.js", method: 0, data: file }], "zip_inconsistent");
+  });
+
+  const locked = skipped.filter(([, { name }]) =>
+    ["node_modules/a.js", ".git/config", ".DS_Store", "link"].includes(`${name}`),
+  );
+  test.each(locked)("AC-35: %s that is stored with a password has 12 bytes more", async (_kind, entry) => {
+    const content = Buffer.from(entry.content ?? "");
+    const lockedEntry = (more: number): ZipEntry => ({
+      ...entry,
+      method: 0,
+      flags: 0x1,
+      data: Buffer.concat([Buffer.alloc(more), content]),
+    });
+    for (const descriptor of withDescriptor) {
+      expect(await list({ ...lockedEntry(12), descriptor })).toEqual(["ok.ts"]);
+      for (const more of [0, 11, 13, 12 + file.length]) {
+        await rejectFirst([{ ...lockedEntry(more), descriptor }], "zip_inconsistent");
+      }
+    }
+  });
+
+  test("AC-35: the first entry in the order of the central directory decides", async () => {
+    const surplus: ZipEntry = {
+      name: "repo/node_modules/a.js",
+      content: "a",
+      data: deflate({ name: "", content: "a" }, file),
+    };
+    const corrupt: ZipEntry = { name: "repo/a.ts", local: { crc: 1 }, central: { crc: 1 } };
+    await rejectFirst([surplus, corrupt], "zip_inconsistent");
+    await rejectFirst([corrupt, surplus], "zip_corrupt");
+    // The local headers come before the data of any entry.
+    await rejectFirst([surplus, { name: "repo/b.ts", central: { offset: 1 } }], "zip_corrupt");
+  });
+
+  test.each<[string, Partial<ZipEntry>, number]>([
+    ["the search of left out data", { content: Buffer.alloc(20 * CHUNK), data: Buffer.alloc(20 * CHUNK) }, 12],
+    ["the search for its end", { content: inner, data: storedThenDeflated(inner, Buffer.alloc(20 * CHUNK)) }, 12],
+  ])("AC-35: %s runs out of time", async (_name, change, expectedCalls) => {
+    let calls = 0;
+    const now = () => ++calls * 1000;
+    const zip = zipOf([{ name: "node_modules/a.js", ...change }, ok]);
+    const error = await reject(zip, { maxExtractSeconds: 10 }, { now });
+    expect(error).toMatchObject({ code: "input_timeout", limit: { name: "maxExtractSeconds", max: 10 } });
+    expect(calls).toBe(expectedCalls);
   });
 });
 

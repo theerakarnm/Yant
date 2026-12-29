@@ -5,8 +5,8 @@ import { ArchiveReader } from "./archive-reader.ts";
 import { InputError, RejectedInputError } from "./input-error.ts";
 import type { IntakeLimits } from "./limits.ts";
 import type { SourceCopy } from "./source-copy.ts";
-import { readContent } from "./zip-content.ts";
-import { type Checkpoint, checkLocalHeaders, listEntries } from "./zip-directory.ts";
+import { checkUnreadData, readContent } from "./zip-content.ts";
+import { type Checkpoint, checkLocalHeaders, isFileToUnpack, listEntries } from "./zip-directory.ts";
 import { readArchiveEnd } from "./zip-end.ts";
 
 /** The first bytes of an archive with entries, and of one without. */
@@ -34,13 +34,19 @@ export async function unpackZip(
     const checkpoint = startDeadline(limits.maxExtractSeconds, now);
     const end = readArchiveEnd(archive, limits);
     const listed = await listEntries(archive, end, limits, isCaseSensitive(probeFolder), copy, checkpoint);
-    const checked = await checkLocalHeaders(archive, end, listed, checkpoint);
+    await checkLocalHeaders(archive, end, listed, checkpoint);
     const buffer = Buffer.allocUnsafeSlow(limits.maxFileBytes);
-    for (const entry of checked) {
+    for (const entry of listed) {
       await checkpoint();
-      const content = await readContent(archive, entry, buffer, checkpoint);
-      if (content === undefined) copy.skip("binary", entry.path);
-      else copy.add(entry.path, content);
+      if (isFileToUnpack(entry)) {
+        const content = await readContent(archive, entry, buffer, checkpoint);
+        if (content !== undefined) {
+          copy.add(entry.path, content);
+          continue;
+        }
+        copy.skip("binary", entry.path);
+      }
+      await checkUnreadData(archive, entry, checkpoint);
     }
   } finally {
     closeSync(file);
