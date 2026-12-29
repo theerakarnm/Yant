@@ -259,8 +259,8 @@ They hold nothing from the input, not even a file name.
 | `input_not_zip` | The file does not start like a zip. |
 | `zip_empty` | The file has 0 bytes, or the archive has no file and no link. |
 | `zip_too_large` | See [Limits](#limits). |
-| `zip_truncated` | The end of the archive is missing. |
-| `zip_corrupt` | The archive or its data cannot be read, a checksum is wrong, or there are extra bytes after the end. |
+| `zip_truncated` | The end of the archive is missing, or there are more than about 65 KB of extra bytes after the end. |
+| `zip_corrupt` | The archive or its data cannot be read, a checksum is wrong, or there are up to about 65 KB of extra bytes after the end. |
 | `zip_encrypted` | A file is encrypted; in folders that are left out only strong encryption counts. |
 | `zip_unsupported_method` | A file is neither stored nor compressed with deflate. |
 | `zip_unsafe_path` | A name is empty, is absolute, or has a `..` part, a backslash or a NUL, also in a folder that is left out. |
