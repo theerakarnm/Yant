@@ -1444,6 +1444,27 @@ describe("AC-36: the Unicode path field of an entry", () => {
     );
   });
 
+  test.each(
+    inEachPlace<[number, string, Code]>([
+      ["version 0 that contradicts the name", 0, "b.ts", "zip_inconsistent"],
+      ["version 0 with an unsafe path", 0, "../x", "zip_unsafe_path"],
+      ["version 2 that contradicts the name", 2, "b.ts", "zip_inconsistent"],
+      ["version 2 with an unsafe path", 2, "../x", "zip_unsafe_path"],
+    ]),
+  )("AC-36: a field of %s is rejected like version 1 (%s)", async (_what, place, version, path, expected) => {
+    const field = unicodePath("a.ts", path, version);
+    expect(await code(withExtra({ name: "a.ts" }, field, place))).toBe(expected);
+    const both = joined(unicodePath("a.ts", "a.ts"), field);
+    expect(await code(withExtra({ name: "a.ts" }, both, place))).toBe(expected);
+  });
+
+  test.each([0, 2])("AC-36: a field of version %d gives the path like version 1", async (version) => {
+    for (const place of ["central", "both"] as const) {
+      const entry = withExtra({ name: "_.ts" }, unicodePath("_.ts", "ก.ts", version), place);
+      expect((await accept(zipOf([ok, entry]))).files).toEqual(["ok.ts", "ก.ts"]);
+    }
+  });
+
   test("AC-36: the path of a field comes before the other rules of its entry", async () => {
     const other = { method: 12, flags: 0x1 };
     expect(await code(named("a.ts", "../x", "central", other))).toBe("zip_unsafe_path");
@@ -1458,8 +1479,6 @@ describe("AC-36: the Unicode path field of an entry", () => {
   test.each(
     inEachPlace<[Uint8Array]>([
       ["the CRC of another name", unicodePath("other", "../x")],
-      ["another version", unicodePath("a.ts", "../x", 2)],
-      ["version 0", unicodePath("a.ts", "../x", 0)],
       ["a path that is not UTF-8", unicodePath("a.ts", Buffer.from([0x2e, 0x2e, 0x2f, 0xff]))],
       ["no room for a CRC", extraField(0x7075, Buffer.from([1, 0, 0, 0]))],
       ["no data", extraField(0x7075)],

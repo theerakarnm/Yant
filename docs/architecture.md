@@ -113,7 +113,8 @@ When it cannot unpack the data because of a password or an unknown method, the a
   So a problem in the central directory wins over one in the local header of an earlier entry.
 - An entry can have a second name in a Unicode path field, in one header or in both.
   Some readers use it and others do not, so [`zip-unicode-path.ts`](../packages/sandbox/src/zip-unicode-path.ts) compares both names.
-  A field for another name, of another version or without valid UTF-8 is ignored.
+  A field counts whatever its version is.
+  A field that is too short, for another name or without valid UTF-8 is ignored.
   - Both names have to be safe, with the same number of parts between the slashes.
     Each part, and the extension of a file or link, is the same in both or has characters that are not ASCII in both.
     An ASCII part with `?`, `_` or `#` can also stand for one that is not ASCII, because old tools write these for what they cannot store.

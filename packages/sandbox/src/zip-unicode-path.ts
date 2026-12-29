@@ -56,9 +56,12 @@ function listUnicodeFields(extra: Buffer): Buffer[] {
   return fields;
 }
 
-/** The paths that count. Other readers ignore a field of another version, for another name or without valid UTF-8. */
+/**
+ * The paths that count, whatever the version of their field is.
+ * A field that is too short, for another name or without valid UTF-8 is ignored.
+ */
 function readPaths(name: Buffer, fields: readonly Buffer[]): Buffer[] {
-  const known = fields.filter((field) => field.length >= PATH_START && field[0] === 1);
+  const known = fields.filter((field) => field.length >= PATH_START);
   if (known.length === 0) return [];
   const nameCrc = crc32(name);
   return known
