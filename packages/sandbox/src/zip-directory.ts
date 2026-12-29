@@ -12,8 +12,8 @@ import {
   isExcludedFile,
   NameRegister,
   readKind,
-  readSegments,
 } from "./zip-names.ts";
+import { findLocalPathProblem, readEntryPath } from "./zip-unicode-path.ts";
 
 const RECORD_BYTES = 46;
 const RECORD_SIGNATURE = 0x02014b50;
@@ -56,6 +56,8 @@ export interface ListedEntry {
   /** Where the central directory has the name, which the local header has to repeat byte by byte. */
   nameStart: number;
   nameEnd: number;
+  /** Where the extra field behind the name ends, which can hold another name. */
+  extraEnd: number;
   dataStart: number;
   /** Where the next entry may start at the earliest, because no two entries may share bytes. */
   minNextStart: number;
@@ -91,12 +93,13 @@ export async function listEntries(
   let fileCount = 0;
   for await (const { entry, recordStart } of readDirectory(archive, end)) {
     await checkpoint();
-    const segments = readSegments(entry.fileNameRaw);
-    if (segments === undefined) throw new RejectedInputError("zip_unsafe_path");
+    const segments = readEntryPath(entry);
+    if (typeof segments === "string") throw new RejectedInputError(segments);
     const kind = readKind(entry);
     // A folder "." adds nothing, but a file or link with such a name would be left out without a note.
     if (segments.length === 0 && kind !== "folder") throw new RejectedInputError("zip_unsafe_path");
     const nameStart = recordStart + RECORD_BYTES;
+    const nameEnd = nameStart + entry.fileNameLength;
     const item: ListedEntry = {
       path: undefined,
       method: entry.compressionMethod,
@@ -106,7 +109,8 @@ export async function listEntries(
       size: entry.uncompressedSize,
       headerStart: entry.relativeOffsetOfLocalHeader,
       nameStart,
-      nameEnd: nameStart + entry.fileNameLength,
+      nameEnd,
+      extraEnd: nameEnd + entry.extraFieldLength,
       dataStart: 0,
       minNextStart: 0,
       searchStart: 0,
@@ -156,7 +160,8 @@ async function findWrapper(
   try {
     for await (const { entry } of readDirectory(archive, end)) {
       await checkpoint();
-      const segments = readSegments(entry.fileNameRaw) ?? [];
+      const segments = readEntryPath(entry);
+      if (typeof segments === "string") continue; // The second pass rejects it.
       const kind = readKind(entry);
       if (segments.length === 0 || kind === "folder" || isMacMetadata(segments, kind)) continue;
       const [top = ""] = segments;
@@ -238,8 +243,11 @@ export async function checkLocalHeaders(
       failure = new RejectedInputError("zip_corrupt");
       break;
     }
+    const central = readCentralName(archive, entry);
+    const pathProblem = findLocalPathProblem(header, central);
+    if (pathProblem !== undefined) throw new RejectedInputError(pathProblem);
     const isSame =
-      header.fileName.equals(archive.bytes(entry.nameStart, entry.nameEnd)) &&
+      header.fileName.equals(central.fileName) &&
       header.compressionMethod === entry.method &&
       (header.generalPurposeBitFlag & ENCRYPTION_BITS) === entry.encryption &&
       hasSameSizes(header, entry) &&
@@ -305,6 +313,13 @@ export const hasSignatureInData = (archive: ArchiveReader, entry: ListedEntry, c
     entry.dataStart + entry.compressedSize + LOCAL_SIGNATURE.length - 1,
     checkpoint,
   );
+
+/** Read again, because keeping it for every entry would take too much memory. */
+function readCentralName(archive: ArchiveReader, { nameStart, nameEnd, extraEnd }: ListedEntry) {
+  const bytes = archive.bytes(nameStart, extraEnd);
+  const nameLength = nameEnd - nameStart;
+  return { fileName: bytes.subarray(0, nameLength), extraField: bytes.subarray(nameLength) };
+}
 
 async function readLocalHeader(zip: ZipFile, entry: ListedEntry): Promise<LocalFileHeader | undefined> {
   // yauzl reads only these two fields of the entry.

@@ -111,6 +111,15 @@ When it cannot unpack the data because of a password or an unknown method, the a
 - One problem in these steps or in the data of an entry rejects the whole archive.
   The steps run in the order above, and the first problem found decides which code the host gets.
   So a problem in the central directory wins over one in the local header of an earlier entry.
+- An entry can have a second name in a Unicode path field, in one header or in both.
+  Some readers use it and others do not, so [`zip-unicode-path.ts`](../packages/sandbox/src/zip-unicode-path.ts) compares both names.
+  A field for another name, of another version or without valid UTF-8 is ignored.
+  - Both names have to be safe, with the same number of parts between the slashes.
+    Each part, and the extension of a file or link, is the same in both or has characters that are not ASCII in both.
+    An ASCII part with `?`, `_` or `#` can also stand for one that is not ASCII, because old tools write these for what they cannot store.
+    The name of an excluded folder or file never can.
+  - The raw name gives the path when it is valid UTF-8 and has no such replaced part.
+    Otherwise the field in the central directory gives it.
 - A file or link named `.` or `./.` has an unsafe name, because nothing is left of it.
   A folder named `./` is ignored, because some tools list the folder they pack like this.
 - The size and the CRC of an entry that is left out are not compared with its data.
@@ -249,6 +258,8 @@ The limits of the dependency scan are in [`design/engine.md`](design/engine.md#k
   So data that is not listed may still go unreported, and `complete` covers only listed files.
 - The local header of a zip entry with a data descriptor can leave out the CRC and the sizes.
   When such an entry is stored and left out of the scan, nothing proves its size wrong as long as both sizes are equal.
+- The location of a finding in a zip can spell a name that is not ASCII differently from the tool that unpacks it.
+  Some archives have such a name twice in two spellings, and tools differ in which one they use.
 - Compressed data with a password or an unknown method can hold the signature of a local header by chance.
   An archive that leaves such an entry out is then rejected, which gets likelier with the size of the data: about 1 in 40 for 100 MB.
 - Files in UTF-16 are copied, but gitleaks does not match secrets in them.

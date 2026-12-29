@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import {
   chmodSync,
@@ -16,7 +16,15 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { constants, crc32, deflateRawSync } from "node:zlib";
 import { snapshot } from "../../../apps/cli/test/snapshot.ts";
-import { extraField, u32, writeZip, type ZipEntry, type ZipOptions } from "../../../apps/cli/test/zip-writer.ts";
+import {
+  extraField,
+  thai874,
+  u32,
+  unicodePath,
+  writeZip,
+  type ZipEntry,
+  type ZipOptions,
+} from "../../../apps/cli/test/zip-writer.ts";
 import { type ExceededLimit, InputError, RejectedInputError } from "./input-error.ts";
 import { INTAKE_LIMITS } from "./limits.ts";
 import { writeNewFile } from "./source-copy.ts";
@@ -36,8 +44,16 @@ afterAll(() => {
   rmSync(temp, { recursive: true, force: true });
 });
 
+/** They go after each test, because `reject` reads everything in `temp` twice. */
+const savedFolders: string[] = [];
+afterEach(() => {
+  for (const folder of savedFolders.splice(0)) rmSync(folder, { recursive: true });
+});
+
 function save(bytes: Uint8Array): string {
-  const path = join(mkdtempSync(join(temp, "zip-")), "input.bin"); // The name must not matter.
+  const folder = mkdtempSync(join(temp, "zip-"));
+  savedFolders.push(folder);
+  const path = join(folder, "input.bin"); // The name must not matter.
   writeFileSync(path, bytes);
   return path;
 }
@@ -180,9 +196,6 @@ describe("a zip and a directory with the same files", () => {
 });
 
 describe("a valid zip", () => {
-  const unicodePath = (name: string, other: string) =>
-    extraField(0x7075, Buffer.from([1]), u32(crc32(name)), Buffer.from(other));
-
   test.each<[string, ZipEntry, string]>([
     ["with a data descriptor", { ...ok, descriptor: true }, "ok.ts"],
     ["with a stored file and a data descriptor", { ...ok, descriptor: true, method: 0 }, "ok.ts"],
@@ -195,11 +208,6 @@ describe("a valid zip", () => {
       "café.ts",
     ],
     ["with a BOM in a name", { ...ok, name: "\ufeffok.ts" }, "\ufeffok.ts"],
-    [
-      "with a Unicode path field that says something else",
-      { ...ok, central: { extra: unicodePath("ok.ts", "../x") } },
-      "ok.ts",
-    ],
     ["with characters that look like dots and slashes", { ...ok, name: "\u2024\u2024\u2215x" }, "\u2024\u2024\u2215x"],
     ["with control characters in a name", { ...ok, name: "a\n\x1b[31m\u202e.ts" }, "a\n\x1b[31m\u202e.ts"],
     ["with dots and slashes to spare", { ...ok, name: "././/ok.ts" }, "ok.ts"],
@@ -1328,6 +1336,211 @@ describe("AC-35: bytes behind the packed data of an entry", () => {
   });
 });
 
+describe("AC-36: the Unicode path field of an entry", () => {
+  type Bytes = string | Uint8Array;
+  const options = { maxFileBytes: 100 };
+  const content = "export {};\n";
+  const places = ["central", "local", "both"] as const;
+  type Place = (typeof places)[number];
+  const withExtra = (entry: ZipEntry, extra: Uint8Array, place: Place): ZipEntry => ({
+    ...entry,
+    ...(place === "local" ? {} : { central: { extra } }),
+    ...(place === "central" ? {} : { local: { extra } }),
+  });
+  const named = (name: Bytes, path: Bytes, place: Place = "both", entry: Partial<ZipEntry> = {}): ZipEntry =>
+    withExtra({ content, ...entry, name }, unicodePath(name, path), place);
+  const joined = (...fields: Uint8Array[]) => Buffer.concat(fields);
+  const inEachPlace = <Rest extends unknown[]>(rows: [string, ...Rest][]) =>
+    rows.flatMap(([what, ...rest]) => places.map((place): [string, Place, ...Rest] => [what, place, ...rest]));
+  async function code(...entries: ZipEntry[]) {
+    const { written, writeFile } = recordWrites();
+    const error = await reject(zipOf([...entries, { name: "repo/ok.ts" }]), options, { writeFile });
+    expect(written).toEqual([]);
+    return error.code;
+  }
+
+  const contradictions: [string, Bytes, string][] = [
+    ["moves a file out of an excluded folder", "node_modules/x.ts", "src/x.ts"],
+    ["moves a file out of an excluded folder into a Thai one", "node_modules/x.ts", "ข้อมูล/x.ts"],
+    ["moves a file into an excluded folder", "src/x.ts", "node_modules/x.ts"],
+    ["gives a macOS folder a Thai name", "__MACOSX/x.ts", "ข้อมูล/x.ts"],
+    ["gives an excluded file a Thai name", ".DS_Store", "ข้อมูล"],
+    ["gives an excluded file a Thai name that is all extension", ".DS_Store", ".ข้อมูล"],
+    ["gives an ASCII name without a replacement character a Thai one", "a.ts", "ก.ts"],
+    ["turns a Thai folder into an ASCII one", "ข้อมูล/x.ts", "src/x.ts"],
+    ["turns a Thai folder into an excluded one", "ข้อมูล/x.ts", "node_modules/x.ts"],
+    ["turns a name in code page 874 into an ASCII one", thai874("ข้อมูล/x.ts"), "src/x.ts"],
+    ["turns a replacement character into ASCII", "a_b.ts", "a-b.ts"],
+    ["changes a control character beside a name in code page 874", joined(Buffer.from("\x01/"), thai874("ก")), "ก/ก"],
+    ["adds a folder", "ข้อมูล/x.ts", "ข้อมูล/ข/x.ts"],
+    ["drops a folder", "a/ก.ts", "ก.ts"],
+    ["drops an empty segment", "a//ก.ts", "a/ก.ts"],
+    ["replaces a dot segment", "./ก.ts", "ก/ก.ts"],
+    ["turns a file into a folder", "ก", "ก/"],
+    ["changes only the extension", "ก.png", "ก.ts"],
+    ["changes the name and the extension", "ก.png", "ข.ts"],
+    ["changes the extension in front of a dot segment", "ก.png/.", "ข.ts/."],
+    ["changes the extension of a replaced name", "_.png", "ก.ts"],
+    ["makes an ASCII extension Thai", "_.png", "ก.ก"],
+    ["drops the extension", "ก.ts", "ก"],
+    ["adds an extension", "ก", "ก.ts"],
+    ["adds an extension to a replaced name", "?ts", "ก.ts"],
+  ];
+  test.each(inEachPlace(contradictions))(
+    "AC-36: a field that %s is rejected (%s)",
+    async (_what, place, name, path) => {
+      expect(await code(named(name, path, place))).toBe("zip_inconsistent");
+    },
+  );
+
+  const kinds: [string, ZipEntry, string][] = [
+    ...leftOut.map(([kind, entry]): [string, ZipEntry, string] => [kind, entry, `other/${entry.name}`]),
+    ["an ASCII folder", { name: "src/", mode: FOLDER }, "lib/"],
+    ["a binary file", { name: "a.png", content: "\0" }, "b.png"],
+    ["a link by its extension", { name: "ก.png", content: "ok.ts", mode: LINK }, "ข.ts"],
+    ["a file that is too large by its extension", { name: "ก.png", content: "x".repeat(101) }, "ข.ts"],
+    ["a file in an excluded folder by its extension", { name: "dist/ก.png" }, "dist/ข.ts"],
+    ["a file in an excluded folder by that folder", { name: "node_modules/a.js" }, "src/a.js"],
+  ];
+  test.each(inEachPlace(kinds))(
+    "AC-36: a field that contradicts %s is rejected (%s)",
+    async (_kind, place, entry, path) => {
+      expect(await code(named(entry.name, path, place, { content: "", ...entry }))).toBe("zip_inconsistent");
+    },
+  );
+
+  test("AC-36: two fields that count and differ are rejected", async () => {
+    for (const name of ["ก.ts", "node_modules/ก.ts"]) {
+      const folder = name.slice(0, -"ก.ts".length);
+      const first = unicodePath(name, `${folder}ข.ts`);
+      const second = unicodePath(name, `${folder}ค.ts`);
+      const same = unicodePath(name, name);
+      for (const place of places) {
+        expect(await code(withExtra({ name }, joined(first, second), place))).toBe("zip_inconsistent");
+        expect(await code(withExtra({ name }, joined(same, first), place))).toBe("zip_inconsistent");
+        expect((await accept(zipOf([ok, withExtra({ name }, joined(first, first), place)]))).files).toContain("ok.ts");
+      }
+      expect(await code({ name, central: { extra: first }, local: { extra: second } })).toBe("zip_inconsistent");
+      expect(await code({ name, central: { extra: same }, local: { extra: second } })).toBe("zip_inconsistent");
+    }
+  });
+
+  const unsafe: [string, string][] = [
+    ["a parent folder", "../x"],
+    ["a parent folder further in", "a/../x"],
+    ["an absolute path", "/x"],
+    ["a drive", "C:x"],
+    ["a backslash", "a\\b"],
+    ["a NUL", "a\0b"],
+    ["nothing", ""],
+    ["only a dot", "."],
+  ];
+  test.each(inEachPlace(unsafe))("AC-36: a field with %s is an unsafe path (%s)", async (_what, place, path) => {
+    for (const name of ["ok.ts", "_", "node_modules/a.js"]) {
+      expect(await code(named(name, path, place))).toBe("zip_unsafe_path");
+    }
+    expect(await code(withExtra({ name: "a" }, joined(unicodePath("a", "b"), unicodePath("a", path)), place))).toBe(
+      "zip_unsafe_path",
+    );
+  });
+
+  test("AC-36: the path of a field comes before the other rules of its entry", async () => {
+    const other = { method: 12, flags: 0x1 };
+    expect(await code(named("a.ts", "../x", "central", other))).toBe("zip_unsafe_path");
+    expect(await code(named("a.ts", "b.ts", "central", other))).toBe("zip_inconsistent");
+    const local = { extra: unicodePath("a.ts", "../x"), method: 0 };
+    expect(await code({ name: "a.ts", local })).toBe("zip_unsafe_path");
+    // The central directory comes before the local headers.
+    expect(await code(named("a.ts", "b.ts", "local"), { name: "../x" })).toBe("zip_unsafe_path");
+  });
+
+  const CUT = Buffer.from([0x75, 0x70, 99, 0, 1]);
+  test.each(
+    inEachPlace<[Uint8Array]>([
+      ["the CRC of another name", unicodePath("other", "../x")],
+      ["another version", unicodePath("a.ts", "../x", 2)],
+      ["version 0", unicodePath("a.ts", "../x", 0)],
+      ["a path that is not UTF-8", unicodePath("a.ts", Buffer.from([0x2e, 0x2e, 0x2f, 0xff]))],
+      ["no room for a CRC", extraField(0x7075, Buffer.from([1, 0, 0, 0]))],
+      ["no data", extraField(0x7075)],
+      ["another id", extraField(0x6375, unicodePath("a.ts", "../x").subarray(4))],
+    ]),
+  )("AC-36: a field with %s is ignored (%s)", async (_what, place, extra) => {
+    expect((await accept(zipOf([withExtra({ name: "a.ts" }, extra, place), ok]))).files).toEqual(["a.ts", "ok.ts"]);
+    const both = joined(extra, unicodePath("a.ts", "b.ts"));
+    expect(await code(withExtra({ name: "a.ts" }, both, place))).toBe("zip_inconsistent");
+  });
+
+  test("AC-36: a local extra field that is cut off is no reason to reject, but what is in front of it counts", async () => {
+    const good = unicodePath("a.ts", "a.ts");
+    for (const extra of [CUT, Buffer.alloc(3), joined(good, CUT), joined(good, Buffer.alloc(2))]) {
+      expect((await accept(zipOf([{ name: "a.ts", local: { extra } }]))).files).toEqual(["a.ts"]);
+    }
+    expect(await code({ name: "a.ts", local: { extra: joined(unicodePath("a.ts", "b.ts"), CUT) } })).toBe(
+      "zip_inconsistent",
+    );
+  });
+
+  /** What a tool writes that takes the UTF-8 bytes of a name for Latin-1. */
+  const garble = (path: string) => Buffer.from(path).toString("latin1");
+  const marks = (mark: string) => (path: string) => path.replace(/[^\x20-\x7e]/g, mark);
+  const spellings: [string, (path: string) => ZipEntry][] = [
+    ["code page 874 and the right field", (path) => named(thai874(path), path)],
+    [
+      "code page 874 and the right field in the central directory only",
+      (path) => named(thai874(path), path, "central"),
+    ],
+    ["question marks and the right field", (path) => named(marks("?")(path), path)],
+    ["underscores and the right field", (path) => named(marks("_")(path), path)],
+    ["escapes with a number sign and the right field", (path) => named(marks("#U0e01")(path), path)],
+    ["UTF-8 and the same field", (path) => named(path, path)],
+    ["UTF-8 and a garbled field", (path) => named(path, garble(path))],
+    ["UTF-8 and a garbled field in the central directory only", (path) => named(path, garble(path), "central")],
+    ["UTF-8 and a garbled field in the local header only", (path) => named(path, garble(path), "local")],
+  ];
+  const paths = ["ร้านค้า/ข้อมูล.ts", "ร้านค้า/สินค้า/รายการ.lock", "ร้านค้า/a.ts", "index.ts"];
+  test.each(spellings)("AC-36: names in %s give the workspace of the directory", async (_name, spell) => {
+    const directory = mkdtempSync(join(temp, "repo-"));
+    for (const path of paths) {
+      mkdirSync(dirname(join(directory, path)), { recursive: true });
+      writeFileSync(join(directory, path), content);
+    }
+    const expected = await accept(directory);
+    expect(expected.files).toEqual(paths.toSorted());
+    const folder = { content: "", mode: FOLDER };
+    expect(await accept(zipOf([{ ...spell("ร้านค้า/"), ...folder }, ...paths.map(spell)]))).toEqual(expected);
+    expect(await accept(zipOf(paths.map((path) => spell(`คลัง/${path}`))))).toEqual(expected);
+  });
+
+  test("AC-36: the field gives the path when the raw name needs it for only one segment", async () => {
+    const files = async (...entries: ZipEntry[]) => (await accept(zipOf([ok, ...entries]))).files;
+    expect(await files(named("ก/_.ts", "ข/ค.ts"))).toEqual(["ok.ts", "ข/ค.ts"]);
+    expect(await files(named("ก/x.ts", "ข/x.ts"))).toEqual(["ok.ts", "ก/x.ts"]);
+    expect(await files(named(thai874("ก/x.ts"), "ข/x.ts"))).toEqual(["ok.ts", "ข/x.ts"]);
+    // A folder has no extension, whatever follows its last dot.
+    const folder = { content: "", mode: FOLDER };
+    expect(await files(named("ก.old/", "ข.new/", "both", folder), named("ก.old/x.ts", "ข.new/x.ts"))).toEqual([
+      "ok.ts",
+      "ก.old/x.ts",
+    ]);
+    // Only the central directory gives a path, so this raw name stays.
+    expect(await files(named("_.ts", "ก.ts", "local"))).toEqual(["_.ts", "ok.ts"]);
+    // An extension can be replaced too.
+    expect(await files(named("_._", "ก.ข"))).toEqual(["ok.ts", "ก.ข"]);
+  });
+
+  test("AC-36: the path of the field is the one that every later rule sees", async () => {
+    const files = async (...entries: ZipEntry[]) => (await accept(zipOf(entries))).files;
+    expect(await files(named("?.ts", "ก.ts"), named("?.ts", "ข.ts"))).toEqual(["ก.ts", "ข.ts"]);
+    expect(await code(named("?.ts", "ก.ts"), { name: "ก.ts" })).toBe("zip_duplicate_name");
+    expect(await code(named("_.ts", `${"ก".repeat(85)}.ts`))).toBe("zip_path_too_long");
+    // Two folders and no wrapper, although the raw names look like one.
+    expect(await files(named("??/a.ts", "กก/a.ts"), named("??/b.ts", "ขข/b.ts"))).toEqual(["กก/a.ts", "ขข/b.ts"]);
+    const { omittedFiles } = await accept(zipOf([ok, named("?", "ก", "both", { mode: LINK })]));
+    expect(omittedFiles).toEqual(["ก"]);
+  });
+});
+
 describe("AC-30: a folder entry that contradicts itself", () => {
   const content = `export const key = "${token}";`;
   const saysEmpty = { local: { size: 0 }, central: { size: 0 } };
@@ -1568,9 +1781,18 @@ with zipfile.ZipFile(sys.argv[1] if len(sys.argv) > 1 else sys.stdout.buffer, "w
     /** Writes the archive to `out`, or to stdout when it does not use the path. */
     command: (out: string) => [tool: string, ...args: string[]];
     hasDescriptors: boolean;
-    /** Info-ZIP cannot write a link with a descriptor, and Python follows it. */
+    /** Info-ZIP cannot write a link with a descriptor, and Python and 7-Zip follow it. */
     hasLink: boolean;
+    /** Whether the archive has to hold a Unicode path field for a Thai name. */
+    hasUnicodePath?: boolean;
   }
+  const sevenZip = (tool: string): Tool => ({
+    name: `${tool} with a Unicode path field`,
+    command: (out) => [tool, "a", "-tzip", "-bso0", "-mcu=off", "-mcl=on", out, "."],
+    hasDescriptors: false,
+    hasLink: false,
+    hasUnicodePath: true,
+  });
   const tools: Tool[] = [
     { name: "zip", command: (out) => ["zip", "-qry", out, "."], hasDescriptors: false, hasLink: true },
     { name: "zip to a pipe", command: () => ["zip", "-qr", "-", "."], hasDescriptors: true, hasLink: false },
@@ -1595,10 +1817,13 @@ with zipfile.ZipFile(sys.argv[1] if len(sys.argv) > 1 else sys.stdout.buffer, "w
     },
     { name: "Python", command: (out) => ["python3", "-c", python, out], hasDescriptors: false, hasLink: false },
     { name: "Python to a pipe", command: () => ["python3", "-c", python], hasDescriptors: true, hasLink: false },
+    sevenZip("7zz"),
+    sevenZip("7z"),
   ];
 
-  for (const { name, command, hasDescriptors, hasLink } of tools) {
-    test.skipIf(Bun.which(command("")[0]) === null)(`AC-34: ${name} gives the same workspace`, async () => {
+  for (const { name, command, hasDescriptors, hasLink, hasUnicodePath = false } of tools) {
+    const criterion = hasUnicodePath ? "AC-36" : "AC-34";
+    test.skipIf(Bun.which(command("")[0]) === null)(`${criterion}: ${name} gives the same workspace`, async () => {
       const folder = makeFolder(hasLink);
       const out = join(mkdtempSync(join(temp, "archive-")), "out.zip");
       const { exitCode, stdout, stderr } = Bun.spawnSync(command(out), {
@@ -1608,6 +1833,8 @@ with zipfile.ZipFile(sys.argv[1] if len(sys.argv) > 1 else sys.stdout.buffer, "w
       expect(exitCode, stderr.toString()).toBe(0);
       if (stdout.length > 0) writeFileSync(out, stdout);
 
+      const thai = "web/ร้าน.ts";
+      if (hasUnicodePath) expect(readFileSync(out).includes(unicodePath(thai, thai))).toBe(true);
       const descriptors = listDescriptors(readFileSync(out));
       if (!hasDescriptors) expect(descriptors).toEqual([]);
       for (const path of hasDescriptors ? filesWithContent : []) {
