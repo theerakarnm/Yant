@@ -6,6 +6,7 @@ import {
   comparable,
   fakeGithubToken,
   leftovers,
+  run,
   runCli,
   sampleRepo,
   scan,
@@ -54,6 +55,34 @@ test.skipIf(skipGitleaks || skipOsv)("AC-1: a directory and every normal zip of 
   expect(leftovers()).toEqual([]);
 });
 
+test.skipIf(skipGitleaks || skipOsv || Bun.which("zip") === null)(
+  "AC-34: a directory and the zips that Info-ZIP makes of it give the same result",
+  async () => {
+    const token = fakeGithubToken();
+    const repo = sampleRepo("leaky", token);
+    mkdirSync(join(repo, "node_modules/left-pad"), { recursive: true });
+    writeFileSync(join(repo, "node_modules/left-pad/index.js"), "module.exports = 1;\n");
+    const folder = mkdtempSync(join(temp, "zips-"));
+    const file = join(folder, "file.zip");
+    const pipe = join(folder, "pipe.zip");
+    expect((await run(["zip", "-qr", file, "package.json", "."], { cwd: repo })).exitCode).toBe(0);
+    const piped = Bun.spawnSync(["zip", "-qr", "-", "package.json", "."], { cwd: repo });
+    writeFileSync(pipe, piped.stdout);
+    // Into a pipe it cannot go back to the header, so the CRC and the sizes follow the data of the first file.
+    const flags = [file, pipe].map((path) => readFileSync(path).readUInt16LE(6) & 0x8);
+    expect(flags).toEqual([0, 8]);
+
+    const expected = (await scan(repo)).result;
+    expect(expected.findings).toMatchObject([{ location: { path: "src/config.ts", startLine: 3 } }]);
+    for (const zip of [file, pipe]) {
+      const { result, stdout, stderr } = await scan(zip);
+      expect(comparable(result), zip).toEqual(comparable(expected));
+      expect(stdout + stderr, zip).not.toContain(token.slice(4, 16));
+    }
+    expect(leftovers()).toEqual([]);
+  },
+);
+
 describe("a rejected input", () => {
   const noFiles = () => mkdtempSync(join(temp, "empty-"));
   const file = (content: string | Uint8Array) => {
@@ -61,9 +90,32 @@ describe("a rejected input", () => {
     writeFileSync(path, content);
     return path;
   };
+  /** A local header with its data: a zip up to its central directory. */
+  const unlisted = () => {
+    const zip = writeZip([{ name: "key.ts", content: fakeGithubToken(), method: 0 }]);
+    return zip.subarray(0, zip.readUInt32LE(zip.length - 6));
+  };
   test.each([
     ["a file that is not a zip", () => file("no zip"), "input_not_zip", "The file is not a zip file."],
     ["an unsafe zip", () => file(writeZip([{ name: "../a.ts" }])), "zip_unsafe_path", "unsafe file or folder name"],
+    [
+      "AC-32: a zip with another name in the local header of a file that is left out",
+      () => file(writeZip([{ name: "a.ts" }, { name: "node_modules/a.js", local: { name: "node_modules/b.js" } }])),
+      "zip_inconsistent",
+      "The zip file contradicts itself",
+    ],
+    [
+      "AC-33: a zip with a file that its central directory does not list",
+      () => file(writeZip([{ name: "a.ts" }, unlisted(), { name: "b.ts" }])),
+      "zip_inconsistent",
+      "The zip file contradicts itself",
+    ],
+    [
+      "AC-34: a zip with a file named dot",
+      () => file(writeZip([{ name: "a.ts" }, { name: ".", content: "x" }])),
+      "zip_unsafe_path",
+      "unsafe file or folder name",
+    ],
     ["a directory without files", noFiles, "input_no_files", "There are no files to scan."],
   ])("%s ends with exit code 3, its code and nothing on stdout or in --out", async (_name, input, code, message) => {
     const folder = mkdtempSync(join(temp, "out-"));

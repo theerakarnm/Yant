@@ -7,6 +7,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
+  readFileSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -40,7 +41,7 @@ function save(bytes: Uint8Array): string {
   writeFileSync(path, bytes);
   return path;
 }
-const zipOf = (entries: readonly ZipEntry[], options?: ZipOptions) => save(writeZip(entries, options));
+const zipOf = (entries: readonly (ZipEntry | Uint8Array)[], options?: ZipOptions) => save(writeZip(entries, options));
 
 /** Prepares an archive that has to be rejected, and checks that nothing around the workspace changed. */
 async function reject(path: string, options?: PrepareOptions, ports?: Partial<PreparePorts>) {
@@ -61,6 +62,8 @@ async function reject(path: string, options?: PrepareOptions, ports?: Partial<Pr
 type Code = RejectedInputError["code"];
 const ok: ZipEntry = { name: "ok.ts", content: "ok" };
 const LINK = 0o120777;
+const FOLDER = 0o040755;
+const token = ["gh", "p_"].join("") + crypto.randomUUID().replaceAll("-", "").padEnd(36, "0");
 
 /** Prepares an archive that has to be accepted, and says what is in the workspace. */
 async function accept(path: string, options?: PrepareOptions, ports?: Partial<PreparePorts>) {
@@ -542,6 +545,25 @@ describe("names in a zip", () => {
     },
   );
 
+  test.each<[string, ZipEntry]>([
+    ["a plain file named dot", { name: ".", content: "x" }],
+    ["a file named dot slash dot", { name: "./.", content: "x" }],
+    ["a file named dot without type bits", { name: ".", content: "x", mode: 0, madeBy: 0 }],
+    ["a link named dot", { name: ".", content: "ok.ts", mode: LINK }],
+    ["a link named dot slash dot", { name: "./.", content: "ok.ts", mode: LINK }],
+  ])("AC-34: %s is rejected", async (_name, entry) => {
+    for (const entries of [[ok, entry], [entry], [entry, { name: "repo/a.ts" }]]) {
+      expect((await reject(zipOf(entries))).code).toBe("zip_unsafe_path");
+    }
+  });
+
+  test("AC-34: a folder named dot is ignored, with and without a wrapper folder", async () => {
+    for (const name of ["./", "././", ".//"]) {
+      expect((await accept(zipOf([{ name, mode: FOLDER }, ok]))).files).toEqual(["ok.ts"]);
+      expect((await accept(zipOf([{ name, mode: FOLDER }, { name: "repo/ok.ts" }]))).files).toEqual(["ok.ts"]);
+    }
+  });
+
   test("AC-5: the same file twice is rejected, also through another spelling of the path", async () => {
     for (const name of ["a/b.ts", "a//b.ts", "./a/./b.ts"]) {
       expect((await reject(zipOf([ok, { name: "a/b.ts", content: "1" }, { name, content: "2" }]))).code).toBe(
@@ -712,9 +734,358 @@ describe("an archive that contradicts itself", () => {
   });
 });
 
+describe("AC-32: an entry that is left out", () => {
+  const options = { maxFileBytes: 100 };
+  const kinds: [string, ZipEntry][] = [
+    ["a file in an excluded folder", { name: "node_modules/a.js", content: "a" }],
+    ["a file in an excluded folder without a note", { name: ".git/config", content: "a" }],
+    ["an excluded file", { name: ".DS_Store", content: "a" }],
+    ["a link", { name: "link", content: "ok.ts", mode: LINK }],
+    ["a file that is too large", { name: "big.txt", content: "x".repeat(101) }],
+    ["a folder", { name: "src/", mode: FOLDER }],
+    ["the wrapper folder", { name: "repo/", mode: FOLDER }],
+    ["a dot folder", { name: "./", mode: FOLDER }],
+  ];
+  const MARKER = 0xffffffff;
+  const BROKEN = Buffer.from([1, 0, 99, 0, 1]);
+  /** A zip64 field with these values. */
+  const zip64Field = (...values: number[]) => extraField(1, ...values.map((value) => u32(value, 0)));
+  const sizeDifferences: [string, Partial<ZipEntry>][] = [
+    ["another size in zip64", { local: { size: MARKER, extra: zip64Field(9) } }],
+    ["another packed size in zip64", { local: { compressedSize: MARKER, extra: zip64Field(9) } }],
+    ["a size marker and no zip64 field", { local: { size: MARKER } }],
+    ["a packed size marker and no zip64 field", { local: { compressedSize: MARKER } }],
+    ["a size marker and an empty zip64 field", { local: { size: MARKER, extra: zip64Field() } }],
+    ["a size marker and a broken extra field", { local: { size: MARKER, extra: BROKEN } }],
+    ["another CRC beside a data descriptor", { descriptor: true, local: { crc: 9 } }],
+    ["another size beside a data descriptor", { descriptor: true, local: { size: 9 } }],
+    ["another packed size beside a data descriptor", { descriptor: true, local: { compressedSize: 9 } }],
+    [
+      "another size in zip64 beside a data descriptor",
+      { descriptor: true, local: { size: MARKER, extra: zip64Field(9) } },
+    ],
+    [
+      "another packed size in zip64 beside a data descriptor",
+      { descriptor: true, local: { compressedSize: MARKER, extra: zip64Field(9) } },
+    ],
+    [
+      "an empty zip64 field beside a data descriptor",
+      { descriptor: true, local: { size: MARKER, extra: zip64Field() } },
+    ],
+    [
+      "a size marker and a broken extra field beside a data descriptor",
+      { descriptor: true, local: { size: MARKER, extra: BROKEN } },
+    ],
+  ];
+  const differences: [string, Partial<ZipEntry>][] = [
+    ...sizeDifferences,
+    ["another name", { local: { name: "other" } }],
+    ["another method", { local: { method: 0 } }],
+    ["another size", { local: { size: 9 } }],
+    ["another packed size", { local: { compressedSize: 9 } }],
+    ["another CRC", { local: { crc: 9 } }],
+    ["a password in the local header only", { local: { flags: 0x1 } }],
+    ["strong encryption in the local header only", { local: { flags: 0x40 } }],
+    ["another method, with a data descriptor", { descriptor: true, local: { method: 0 } }],
+  ];
+  // The ten bytes after its local header are the start of the next one.
+  const intoTheNext = { data: Buffer.alloc(0), local: { compressedSize: 10 }, central: { compressedSize: 10 } };
+  const beside = [{ name: "repo/ok.ts", content: "ok" }];
+  const unused = Buffer.alloc(100); // Leaves room, so the entries together are not larger than the archive.
+
+  test.each(
+    kinds.flatMap(([kind, entry]) =>
+      [...differences, ["shared bytes", intoTheNext] as const].map(([name, change]): [string, string, ZipEntry] => [
+        kind,
+        name,
+        { ...entry, ...change },
+      ]),
+    ),
+  )("AC-32: %s with %s is rejected", async (_kind, _name, entry) => {
+    const { written, writeFile } = recordWrites();
+    const zip = zipOf([entry, ...beside, unused]);
+    expect((await reject(zip, options, { writeFile })).code).toBe("zip_inconsistent");
+    expect(written).toEqual([]);
+  });
+
+  test.each(sizeDifferences)("AC-32: a file to unpack with %s is rejected", async (_name, change) => {
+    const { written, writeFile } = recordWrites();
+    const zip = zipOf([...beside, { name: "repo/a.ts", content: "a", ...change }]);
+    expect((await reject(zip, options, { writeFile })).code).toBe("zip_inconsistent");
+    expect(written).toEqual([]);
+  });
+
+  // The content "a" has 1 byte and 3 packed bytes, so the order of the two values matters.
+  const both = { size: MARKER, compressedSize: MARKER };
+  const right = zip64Field(1, 3);
+  const joined = (...fields: Uint8Array[]) => Buffer.concat(fields);
+  const names: [string, string][] = [
+    ["a file to unpack", "repo/a.ts"],
+    ["a file that is left out", "repo/node_modules/a.js"],
+  ];
+  const forBoth = (rows: [string, Partial<ZipEntry>][]) =>
+    names.flatMap(([kind, name]) =>
+      rows.map(([what, change]): [string, string, ZipEntry] => [kind, what, { name, content: "a", ...change }]),
+    );
+
+  test.each(
+    forBoth([
+      ["its zip64 values in the wrong order", { local: { ...both, extra: zip64Field(3, 1) } }],
+      ["one zip64 value for two markers", { local: { ...both, extra: zip64Field(1) } }],
+      ["only a packed size marker and both sizes in zip64", { local: { compressedSize: MARKER, extra: right } }],
+      ["half a zip64 value", { local: { size: MARKER, extra: extraField(1, u32(1)) } }],
+      ["a zip64 size that is 4 GB too large", { local: { size: MARKER, extra: extraField(1, u32(1, 1)) } }],
+      ["a zero in zip64 and no data descriptor", { local: { ...both, extra: zip64Field(0, 3) } }],
+      ["two zip64 fields and only the first one right", { local: { ...both, extra: joined(right, zip64Field(1, 9)) } }],
+      ["two zip64 fields and only the last one right", { local: { ...both, extra: joined(zip64Field(9, 3), right) } }],
+      ["two zip64 fields and one of them empty", { local: { ...both, extra: joined(right, zip64Field()) } }],
+      [
+        "two zip64 fields and only one right beside a data descriptor",
+        { descriptor: true, local: { ...both, extra: joined(right, zip64Field(9, 3)) } },
+      ],
+      [
+        "a zero and a wrong value in zip64 beside a data descriptor",
+        { descriptor: true, local: { ...both, extra: zip64Field(0, 9) } },
+      ],
+      ["a size marker in both headers and no zip64 field", { local: { size: MARKER }, central: { size: MARKER } }],
+    ]),
+  )("AC-32: %s with %s is rejected", async (_kind, _what, entry) => {
+    expect((await reject(zipOf([entry, ...beside]))).code).toBe("zip_inconsistent");
+  });
+
+  test.each(
+    forBoth([
+      ["both sizes in zip64", { local: { ...both, extra: right } }],
+      ["only its size in zip64", { local: { size: MARKER, extra: zip64Field(1) } }],
+      ["only its packed size in zip64", { local: { compressedSize: MARKER, extra: zip64Field(3) } }],
+      ["two zip64 fields that are right", { local: { ...both, extra: joined(right, right) } }],
+      ["another extra field in front of zip64", { local: { ...both, extra: joined(extraField(9, u32(9)), right) } }],
+      ["more in its zip64 field than the sizes", { local: { ...both, extra: zip64Field(1, 3, 9) } }],
+      ["no marker and other sizes in zip64", { local: { extra: zip64Field(9, 9) } }],
+      [
+        "only a size marker and another packed size behind the size in zip64",
+        { local: { size: MARKER, extra: zip64Field(1, 9) } },
+      ],
+      ["a broken extra field and no marker", { local: { extra: BROKEN } }],
+      ["zeros beside a data descriptor", { descriptor: true }],
+      ["only its size beside a data descriptor", { descriptor: true, local: { size: 1 } }],
+      [
+        "every value beside a data descriptor",
+        { descriptor: true, local: { crc: crc32("a"), size: 1, compressedSize: 3 } },
+      ],
+      ["markers and no zip64 field beside a data descriptor", { descriptor: true, local: both }],
+      ["both sizes in zip64 beside a data descriptor", { descriptor: true, local: { ...both, extra: right } }],
+      ["zeros in zip64 beside a data descriptor", { descriptor: true, local: { ...both, extra: zip64Field(0, 0) } }],
+      [
+        "only its size in zip64 beside a data descriptor",
+        { descriptor: true, local: { ...both, extra: zip64Field(1, 0) } },
+      ],
+    ]),
+  )("AC-32: %s with %s does not stop the scan", async (_kind, _what, entry) => {
+    const { files } = await accept(zipOf([entry, ...beside]));
+    expect(files).toEqual(entry.name === "repo/a.ts" ? ["a.ts", "ok.ts"] : ["ok.ts"]);
+  });
+
+  test.each(kinds)("AC-32: %s with a password in the central directory only is rejected", async (_kind, entry) => {
+    const zip = zipOf([{ ...entry, flags: 0x1, local: { flags: 0 } }, ...beside]);
+    // A password on a file that is only too large is a rejection of its own, also when both headers have it.
+    expect((await reject(zip, options)).code).toBe(entry.name === "big.txt" ? "zip_encrypted" : "zip_inconsistent");
+  });
+
+  test.each(kinds)("AC-32: %s with data that runs into the directory is rejected", async (_kind, entry) => {
+    const zip = zipOf([...beside, unused, { ...entry, ...intoTheNext }]);
+    expect((await reject(zip, options)).code).toBe("zip_inconsistent");
+  });
+
+  test.each(kinds)("AC-32: %s with a local header that is something else is damage", async (_kind, entry) => {
+    const zip = zipOf([...beside, { ...entry, central: { offset: 1 } }]);
+    expect((await reject(zip, options)).code).toBe("zip_corrupt");
+  });
+
+  const wrong = { crc: 7, size: 7 };
+  const accepted: [string, Partial<ZipEntry>][] = [
+    ["nothing special", {}],
+    ["a data descriptor", { descriptor: true }],
+    ["zip64 sizes", { zip64: true }],
+    ["a password", { flags: 0x1 }],
+    ["an unknown method", { method: 99 }],
+    ["a password, an unknown method and a data descriptor", { flags: 0x1, method: 99, descriptor: true }],
+    ["a CRC and a size that do not fit the data", { local: wrong, central: wrong }],
+  ];
+  test.each(accepted)("AC-32: %s in both headers does not stop the scan", async (_name, change) => {
+    const entry = { name: "repo/node_modules/a.js", content: "a", ...change };
+    const { files, coverageNote } = await accept(zipOf([entry, ...beside]));
+    expect({ files, coverageNote }).toEqual({
+      files: ["ok.ts"],
+      coverageNote: "Not scanned: folders named node_modules.",
+    });
+  });
+
+  test("AC-32: a problem in the directory comes first, and then the first entry in its order", async () => {
+    const excluded = { name: "node_modules/a.js", content: "a" };
+    const changed: ZipEntry = { ...excluded, local: { method: 0 } };
+    const damaged: ZipEntry = { ...excluded, central: { offset: 1 } };
+    expect((await reject(zipOf([changed, damaged, { name: "../x" }]))).code).toBe("zip_unsafe_path");
+    expect((await reject(zipOf([damaged, changed, ok]))).code).toBe("zip_corrupt");
+    expect((await reject(zipOf([changed, damaged, ok]))).code).toBe("zip_inconsistent");
+    expect((await reject(zipOf([{ ...excluded, ...intoTheNext }, ok, damaged]))).code).toBe("zip_inconsistent");
+  });
+
+  test("AC-32: many entries on one local header are rejected and not read until time is up", async () => {
+    const entries = 100;
+    const name = "node_modules/a.js";
+    const big = Buffer.alloc(100_000, "x");
+    const same = { offset: 0, crc: crc32(big), compressedSize: big.length, size: big.length };
+    const copies = Array.from({ length: entries - 1 }, () => ({ name, method: 0, central: same }));
+    let calls = 0;
+    const now = () => ++calls * 1000;
+    // Enough for the central directory, but not for every local header after it.
+    const zip = zipOf([{ name, content: big, method: 0 }, ...copies]);
+    const error = await reject(zip, { maxExtractSeconds: entries + 10 }, { now });
+    expect(error.code).toBe("zip_inconsistent");
+  });
+});
+
+describe("AC-33: bytes that belong to no entry", () => {
+  const CHUNK = 64 * 1024;
+  const SIGNATURE = Buffer.from([0x50, 0x4b, 0x03, 0x04]);
+  const b: ZipEntry = { name: "b.ts", content: "b" };
+  const excluded: ZipEntry = { name: "node_modules/a.js", content: "a" };
+  const single = writeZip([{ name: "src/key.ts", content: `export const key = "${token}";`, method: 0 }]);
+  /** A local header with its data, which no central directory lists. */
+  const file = single.subarray(0, single.readUInt32LE(single.length - 6));
+  /** Its data ends where a CRC without a signature of its own would follow. */
+  const beforeCrc: ZipEntry = {
+    ...excluded,
+    flags: 0x8,
+    local: { crc: 0, compressedSize: 0, size: 0 },
+    central: { crc: SIGNATURE.readUInt32LE() },
+  };
+
+  test.each<[string, (ZipEntry | Uint8Array)[]]>([
+    ["at the start", [file, ok]],
+    ["between two entries", [ok, file, b]],
+    ["right before the central directory", [ok, file]],
+    ["behind other unused bytes", [ok, Buffer.alloc(100_000), file, b]],
+    ["with one byte in the first chunk", [ok, Buffer.alloc(CHUNK - 1), file]],
+    ["with two bytes in the first chunk", [ok, Buffer.alloc(CHUNK - 2), file]],
+    ["with three bytes in the first chunk", [ok, Buffer.alloc(CHUNK - 3), file]],
+    ["with one byte in the second chunk", [ok, Buffer.alloc(2 * CHUNK - 4), file]],
+    ["behind a data descriptor", [{ ...excluded, descriptor: true }, file, ok]],
+    ["in place of a data descriptor", [beforeCrc, file, ok]],
+    ["in an archive without a file to keep", [excluded, file]],
+    ["with nothing but the signature", [ok, SIGNATURE]],
+  ])("AC-33: a file %s is rejected", async (_name, entries) => {
+    const { written, writeFile } = recordWrites();
+    const error = await reject(zipOf(entries), {}, { writeFile });
+    expect(error.code).toBe("zip_inconsistent");
+    expect(written).toEqual([]);
+    expect(Bun.inspect(error, { depth: 10 })).not.toContain(token);
+  });
+
+  test.each<[string, (ZipEntry | Uint8Array)[]]>([
+    ["one byte", [ok, Buffer.from("P"), b]],
+    ["a part of the signature", [ok, SIGNATURE.subarray(0, 3), b, SIGNATURE.subarray(0, 3)]],
+    ["other signatures", [Buffer.from("PK\x05\x06"), ok, Buffer.from("PK\x07\x08PK\x01\x02"), b]],
+    ["more than a chunk of zeros", [ok, Buffer.alloc(100_000), b, Buffer.alloc(100_000)]],
+    ["the signature in a stored zip", [ok, { name: "inner.zip", content: single, method: 0 }, b]],
+    ["the signature in a stored zip that is left out", [ok, { name: ".git/x", content: single, method: 0 }, b]],
+  ])("AC-33: %s does not stop the scan", async (_name, entries) => {
+    expect((await accept(zipOf(entries))).files).toEqual(entries.includes(b) ? ["b.ts", "ok.ts"] : ["ok.ts"]);
+  });
+
+  const DESCRIPTOR = 0x08074b50;
+  const CRC = SIGNATURE.readUInt32LE();
+  /** 3 packed bytes that say they are 1 byte. It is left out, so its CRC can be anything. */
+  const streamed: ZipEntry = { ...beforeCrc, data: Buffer.alloc(3) };
+  const withExtra = (extra: Uint8Array): ZipEntry => ({ ...streamed, local: { ...streamed.local, extra } });
+  const streamed64 = withExtra(extraField(1, Buffer.alloc(16)));
+  const endsLikeTheSignature: ZipEntry = { ...streamed, data: Buffer.alloc(1027), central: { crc: 0x4b500000 } };
+
+  test.each<[string, (ZipEntry | Uint8Array)[]]>([
+    ["in its CRC and packed size", [endsLikeTheSignature, u32(DESCRIPTOR, 0x4b500000, 1027, 1), ok]],
+    ["as its CRC", [streamed, u32(DESCRIPTOR, CRC, 3, 1), ok]],
+    ["as its CRC, right before the central directory", [ok, streamed, u32(DESCRIPTOR, CRC, 3, 1)]],
+    ["as its CRC, with zip64 sizes", [streamed64, u32(DESCRIPTOR, CRC, 3, 0, 1, 0), ok]],
+  ])("AC-33: a data descriptor with the signature %s does not stop the scan", async (_name, entries) => {
+    expect((await accept(zipOf(entries))).files).toEqual(["ok.ts"]);
+  });
+
+  // The directory starts with the same bytes as the size that is cut off.
+  const cutOff: ZipEntry = { ...streamed, central: { crc: CRC, size: 0x02014b50 } };
+  test.each<[string, (ZipEntry | Uint8Array)[]]>([
+    [
+      "without the flag in the local header",
+      [{ ...streamed, local: { flags: 0, crc: CRC } }, u32(DESCRIPTOR, CRC, 3, 1), ok],
+    ],
+    ["without its own signature", [streamed, u32(CRC, 3, 1), ok]],
+    ["in place of its own", [streamed, u32(CRC, CRC, 3, 1), ok]],
+    ["with another CRC", [{ ...streamed, central: { crc: 7 } }, u32(DESCRIPTOR, CRC, 3, 1), ok]],
+    ["with another packed size", [streamed, u32(DESCRIPTOR, CRC, 4, 1), ok]],
+    ["with another size", [streamed, u32(DESCRIPTOR, CRC, 3, 2), ok]],
+    ["with another packed size in zip64", [streamed64, u32(DESCRIPTOR, CRC, 3, 1, 1, 0), ok]],
+    ["with another size in zip64", [streamed64, u32(DESCRIPTOR, CRC, 3, 0, 1, 1), ok]],
+    ["with zip64 sizes and no zip64 field", [streamed, u32(DESCRIPTOR, CRC, 3, 0, 1, 0), ok]],
+    ["with short sizes and a zip64 field", [streamed64, u32(DESCRIPTOR, CRC, 3, 1), ok]],
+    ["with a broken extra field", [withExtra(Buffer.from([1, 0, 99, 0, 1])), u32(DESCRIPTOR, CRC, 3, 1), ok]],
+    ["that the central directory cuts off", [ok, cutOff, u32(DESCRIPTOR, CRC, 3)]],
+  ])("AC-33: the signature in a data descriptor %s is rejected", async (_name, entries) => {
+    expect((await reject(zipOf(entries))).code).toBe("zip_inconsistent");
+  });
+
+  const sizeLikeTheSignature: ZipEntry = { ...streamed, central: { crc: 7, size: SIGNATURE.readUInt32LE() } };
+  test.each<[string, (ZipEntry | Uint8Array)[]]>([
+    ["inside the data descriptor of the entry before it", [sizeLikeTheSignature, u32(DESCRIPTOR, 7, 3), ok]],
+    ["where the data descriptor of the entry before it has to be", [streamed, ok]],
+  ])("AC-33: a listed entry that starts %s is rejected", async (_name, entries) => {
+    expect((await reject(zipOf(entries))).code).toBe("zip_inconsistent");
+  });
+
+  test("AC-33: a file behind a data descriptor with zip64 sizes is rejected", async () => {
+    const zip = zipOf([streamed64, u32(DESCRIPTOR, CRC, 3, 0, 1, 0), file, ok]);
+    expect((await reject(zip)).code).toBe("zip_inconsistent");
+  });
+
+  test("AC-33: a broken extra field in a local header does not stop the scan", async () => {
+    const entry: ZipEntry = { ...ok, descriptor: true, local: { extra: Buffer.from([1, 0, 99, 0, 1]) } };
+    expect((await accept(zipOf([entry]))).files).toEqual(["ok.ts"]);
+  });
+
+  test("AC-33: the order of the central directory does not matter", async () => {
+    const swapRecords = (zip: Buffer) => {
+      const start = zip.readUInt32LE(zip.length - 6);
+      const middle = zip.indexOf("PK\x01\x02", start + 1);
+      const end = zip.length - 22;
+      return Buffer.concat([
+        zip.subarray(0, start),
+        zip.subarray(middle, end),
+        zip.subarray(start, middle),
+        zip.subarray(end),
+      ]);
+    };
+    expect((await accept(save(swapRecords(writeZip([ok, Buffer.from("unused"), b]))))).files).toEqual([
+      "b.ts",
+      "ok.ts",
+    ]);
+    expect((await reject(save(swapRecords(writeZip([ok, file, b]))))).code).toBe("zip_inconsistent");
+  });
+
+  test("AC-33: a long search runs out of time", async () => {
+    let calls = 0;
+    const now = () => ++calls * 1000;
+    const zip = zipOf([ok, Buffer.alloc(20 * CHUNK), file]);
+    const error = await reject(zip, { maxExtractSeconds: 10 }, { now });
+    expect(error).toMatchObject({ code: "input_timeout", limit: { name: "maxExtractSeconds", max: 10 } });
+    expect(calls).toBe(12); // The clock is read once for each chunk, and four times before the first one.
+  });
+
+  test("AC-33: nothing is searched behind a local header that cannot be read", async () => {
+    const damaged: ZipEntry = { name: "damaged.ts", central: { offset: 1 } };
+    expect((await reject(zipOf([ok, file, damaged]))).code).toBe("zip_corrupt");
+  });
+});
+
 describe("AC-30: a folder entry that contradicts itself", () => {
-  const FOLDER = 0o040755;
-  const token = ["gh", "p_"].join("") + crypto.randomUUID().replaceAll("-", "").padEnd(36, "0");
   const content = `export const key = "${token}";`;
   const saysEmpty = { local: { size: 0 }, central: { size: 0 } };
 
@@ -749,7 +1120,6 @@ describe("AC-30: a folder entry that contradicts itself", () => {
     ["a folder entry of deflated empty data", { name: "src/", mode: FOLDER, method: 8 }],
     ["a folder entry without type bits", { name: "src/", mode: 0, madeBy: 0 }],
     ["an empty dot folder", { name: "./", mode: FOLDER }],
-    ["a plain file named dot", { name: ".", content: "x" }],
   ])("AC-30: %s does not stop the scan", async (_name, entry) => {
     const { files, coverageNote } = await accept(zipOf([entry, ok]));
     expect({ files, coverageNote }).toEqual({ files: ["ok.ts"], coverageNote: undefined });
@@ -902,5 +1272,133 @@ test("AC-20: no rejection repeats a name from the archive", async () => {
     const error = await reject(zipOf(entries, { comment: marker }), {}, { isCaseSensitive: () => false });
     expect(error.code).toBe(code);
     expect(Bun.inspect(error, { depth: 10 }) + JSON.stringify(error)).not.toContain(marker);
+  }
+});
+
+describe("AC-34: the zip that a normal tool makes of a folder", () => {
+  const files: Record<string, string> = {
+    "a.ts": "export const a = 1;\n",
+    "empty.ts": "",
+    "big.txt": "x".repeat(2000),
+    "logo.png": "\0",
+    "web/ร้าน.ts": "export {};\n",
+    "node_modules/left-pad/index.js": "module.exports = 1;\n",
+    "node_modules/left-pad/dist/big.js": "x".repeat(2000),
+    ".git/config": "[core]\n",
+  };
+
+  const filesWithContent = Object.keys(files).filter((path) => files[path] !== "");
+
+  function makeFolder(hasLink: boolean): string {
+    const folder = mkdtempSync(join(temp, "tool-"));
+    for (const [path, content] of Object.entries(files)) {
+      mkdirSync(dirname(join(folder, path)), { recursive: true });
+      writeFileSync(join(folder, path), content);
+    }
+    mkdirSync(join(folder, "web/empty"));
+    if (hasLink) symlinkSync("a.ts", join(folder, "link.ts"));
+    return folder;
+  }
+
+  /** The files whose local header says that the CRC and the sizes follow the data. */
+  function listDescriptors(zip: Buffer): string[] {
+    const names: string[] = [];
+    for (let at = zip.readUInt32LE(zip.length - 6); zip.readUInt32LE(at) === 0x02014b50; ) {
+      const nameEnd = at + 46 + zip.readUInt16LE(at + 28);
+      const flags = zip.readUInt16LE(zip.readUInt32LE(at + 42) + 6);
+      if (flags & 0x8) names.push(zip.toString("utf8", at + 46, nameEnd));
+      at = nameEnd + zip.readUInt16LE(at + 30) + zip.readUInt16LE(at + 32);
+    }
+    return names;
+  }
+
+  // Python can only go back and fill in the header when its output is a file and not a pipe.
+  const python = `
+import os, sys, zipfile
+with zipfile.ZipFile(sys.argv[1] if len(sys.argv) > 1 else sys.stdout.buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+    for folder, _, files in os.walk("."):
+        for name in ["", *files]:
+            archive.write(os.path.join(folder, name))
+`;
+  interface Tool {
+    name: string;
+    /** Writes the archive to `out`, or to stdout when it does not use the path. */
+    command: (out: string) => [tool: string, ...args: string[]];
+    hasDescriptors: boolean;
+    /** Info-ZIP cannot write a link with a descriptor, and Python follows it. */
+    hasLink: boolean;
+  }
+  const tools: Tool[] = [
+    { name: "zip", command: (out) => ["zip", "-qry", out, "."], hasDescriptors: false, hasLink: true },
+    { name: "zip to a pipe", command: () => ["zip", "-qr", "-", "."], hasDescriptors: true, hasLink: false },
+    { name: "zip -fd", command: (out) => ["zip", "-qr", "-fd", out, "."], hasDescriptors: true, hasLink: false },
+    {
+      name: "ditto",
+      command: (out) => ["ditto", "-c", "-k", "--norsrc", ".", out],
+      hasDescriptors: true,
+      hasLink: true,
+    },
+    {
+      name: "ditto like the Finder",
+      command: (out) => ["ditto", "-c", "-k", "--sequesterRsrc", "--keepParent", ".", out],
+      hasDescriptors: true,
+      hasLink: true,
+    },
+    {
+      name: "bsdtar",
+      command: (out) => ["bsdtar", "-cf", out, "--format", "zip", "."],
+      hasDescriptors: true,
+      hasLink: true,
+    },
+    { name: "Python", command: (out) => ["python3", "-c", python, out], hasDescriptors: false, hasLink: false },
+    { name: "Python to a pipe", command: () => ["python3", "-c", python], hasDescriptors: true, hasLink: false },
+  ];
+
+  for (const { name, command, hasDescriptors, hasLink } of tools) {
+    test.skipIf(Bun.which(command("")[0]) === null)(`AC-34: ${name} gives the same workspace`, async () => {
+      const folder = makeFolder(hasLink);
+      const out = join(mkdtempSync(join(temp, "archive-")), "out.zip");
+      const { exitCode, stdout, stderr } = Bun.spawnSync(command(out), {
+        cwd: folder,
+        env: { ...process.env, LC_ALL: "C.UTF-8" },
+      });
+      expect(exitCode, stderr.toString()).toBe(0);
+      if (stdout.length > 0) writeFileSync(out, stdout);
+
+      const descriptors = listDescriptors(readFileSync(out));
+      if (!hasDescriptors) expect(descriptors).toEqual([]);
+      for (const path of hasDescriptors ? filesWithContent : []) {
+        // Some tools put "." or a folder in front.
+        expect(descriptors.filter((entry) => `/${entry}`.endsWith(`/${path}`))).toHaveLength(1);
+      }
+      const options = { maxFileBytes: 1024 };
+      const expected = await accept(folder, options);
+      expect(expected.files).toEqual(["a.ts", "empty.ts", "web/ร้าน.ts"]);
+      expect(await accept(out, options)).toEqual(expected);
+    });
+  }
+
+  // Stored, so the packed size is 1027. With the last bytes of the CRC in front it reads like a local header.
+  const content = "export const n = 911445;\n".padEnd(1027, "\n");
+  const streamZip64 = `
+import sys, zipfile
+with zipfile.ZipFile(sys.stdout.buffer, "w") as archive:
+    with archive.open("a.ts", "w", force_zip64=True) as file:
+        file.write(open("a.ts", "rb").read())
+`;
+  const streams: [name: string, sizes: Buffer, tool: string, ...args: string[]][] = [
+    ["zip", u32(1027, 1027), "zip", "-q0", "-", "a.ts"],
+    ["Python with zip64 sizes", u32(1027, 0, 1027, 0), "python3", "-c", streamZip64],
+  ];
+  for (const [name, sizes, tool, ...args] of streams) {
+    test.skipIf(Bun.which(tool) === null)(`AC-34: ${name} can write the signature into a data descriptor`, async () => {
+      const folder = mkdtempSync(join(temp, "tool-"));
+      writeFileSync(join(folder, "a.ts"), content);
+      const { stdout } = Bun.spawnSync([tool, ...args], { cwd: folder });
+      const descriptor = Buffer.concat([u32(0x08074b50, crc32(content)), sizes]);
+      expect(descriptor.includes("PK\x03\x04")).toBe(true);
+      expect(stdout.includes(Buffer.concat([Buffer.from(content), descriptor]))).toBe(true);
+      expect((await accept(save(stdout))).files).toEqual(["a.ts"]);
+    });
   }
 });

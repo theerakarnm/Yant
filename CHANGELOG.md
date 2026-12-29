@@ -54,7 +54,10 @@
 - **contracts:** reject project labels that are blank or disguised
 - **core:** fail one stage when an adapter throws
 - **runner:** never replace the input zip with the result
+- **sandbox:** check every zip entry and the bytes no entry owns
+- **sandbox:** compare every size a local header holds
 - **sandbox:** list files and gaps in a fixed order
+- **sandbox:** reject a zip file or link whose name says nothing
 - **sandbox:** reject zip folder entries that contradict themselves
 - **sandbox:** remove the temp folder on a signal during the copy
 - **sandbox:** trust YANT_DATA_DIR only with Bun's config turned off

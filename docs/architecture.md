@@ -89,13 +89,25 @@ The file system decides whether the input is a directory or a zip, never its nam
 1. The size of the archive and its first bytes.
 2. The records at its end, which say how many entries there are and where.
 3. Every entry in the central directory: name, type, encryption, compression, duplicates and limits.
-4. The local header of every file it will read, and that no two files share data.
+4. The local header of every entry, also of the ones that are left out.
+   It has to repeat the name, the method and the encryption of the central directory, and every CRC and size that it holds.
+   A size that is a zip64 marker is read from the zip64 field instead.
+   Only a header that announces a data descriptor may leave a CRC or a size out, with a zero or with a zip64 marker without a zip64 field.
+   An entry is its local header, its data and, when that header announces one, the data descriptor behind the data.
+   No two entries may share bytes, and no data may reach into the central directory.
+5. The bytes in front of the central directory that belong to no entry.
+   A signature of a local header in them rejects the archive, and any other unused bytes are allowed.
+   A data descriptor is left out of this search only when it starts with its own signature and repeats the CRC and the sizes of the central directory.
 
 Then it unpacks one file at a time into memory, compares the size and the checksum, and writes the file.
 
 - One problem in these steps rejects the whole archive.
   The steps run in the order above, and the first problem found decides which code the host gets.
   So a problem in the central directory wins over one in the local header of an earlier entry.
+- A file or link named `.` or `./.` has an unsafe name, because nothing is left of it.
+  A folder named `./` is ignored, because some tools list the folder they pack like this.
+- The data of an entry that is left out is not unpacked, so its size and its CRC are not compared with the data.
+  Unless it is a file that is too large, it can also have a password or an unknown method when both headers say so.
 - Only new regular files with mode `0600` are written.
   A link or a special file is left out with a note.
 - A single top-level folder around all the content does not show up in the paths.
@@ -225,7 +237,11 @@ The limits of the dependency scan are in [`design/engine.md`](design/engine.md#k
 
 - gitleaks 8.30.1 skips some files by name, for example lock files, `*.svg` and names that contain `.br`. The stage then says how many bytes were skipped, but not which files.
 - gitleaks 8.30.1 has no rule for the newer Supabase secret keys or for passwords inside database URLs.
-- Data in a zip that its central directory does not list is not scanned and may not be reported, and `complete` covers only listed files.
+- In a zip only the bytes in front of the central directory that belong to no entry are searched for files that it does not list.
+  Bytes inside the headers, the data and the data descriptor of an entry are not searched, and other unused bytes are allowed.
+  So data that is not listed may still go unreported, and `complete` covers only listed files.
+- The local header of a zip entry with a data descriptor can leave out the CRC and the sizes.
+  When such an entry is left out of the scan, a false size cannot be proven without unpacking it.
 - Files in UTF-16 are copied, but gitleaks does not match secrets in them.
 - When the first of two identical lines is fixed, the second one takes over its fingerprint.
 - The amd64 image does not run under QEMU on Apple silicon, because Bun crashes there. Use Rosetta or an amd64 machine.

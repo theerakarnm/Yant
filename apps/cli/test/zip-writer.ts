@@ -63,11 +63,19 @@ interface Zip64Extra {
 const MARKER_16 = 0xffff;
 const MARKER_32 = 0xffffffff;
 
-export function writeZip(entries: readonly ZipEntry[], options: ZipOptions = {}): Buffer {
+/** Bytes between the entries are written as they are, and the central directory does not list them. */
+export function writeZip(entries: readonly (ZipEntry | Uint8Array)[], options: ZipOptions = {}): Buffer {
   const body: Uint8Array[] = [];
   const directory: Uint8Array[] = [];
   let position = 0;
+  let count = 0;
   for (const entry of entries) {
+    if (entry instanceof Uint8Array) {
+      body.push(entry);
+      position += entry.length;
+      continue;
+    }
+    count++;
     const content = Buffer.from(entry.content ?? "");
     const method = entry.method ?? 8;
     const data = entry.data ?? (method === 8 ? deflateRawSync(content) : content);
@@ -119,7 +127,7 @@ export function writeZip(entries: readonly ZipEntry[], options: ZipOptions = {})
     position += written.length;
   }
   const index = Buffer.concat(directory);
-  return Buffer.concat([...body, index, ...writeEnd(entries.length, index.length, position, options)]);
+  return Buffer.concat([...body, index, ...writeEnd(count, index.length, position, options)]);
 }
 
 /** What a normal tool puts into an archive of a folder. A wrapper folder is a `prefix` that ends in "/". */
