@@ -96,6 +96,11 @@ test("the publish job installs nothing and checks the tarballs against the outpu
   expect(Object.keys(verify?.outputs ?? {})).toEqual(["contracts-sha256", "report-sha256"]);
 });
 
+test("a change to the release workflow alone runs the engine tests", () => {
+  const { on } = Bun.YAML.parse(read("engine.yml")) as Workflow;
+  expect(on.pull_request).toMatchObject({ paths: expect.arrayContaining([".github/workflows/release.yml"]) });
+});
+
 test("the tools have the versions of the engine workflow, and the two jobs the same exact Node", () => {
   const version = /bun-version: (.*)/;
   expect(version.exec(text)?.[1]).toBe(version.exec(read("engine.yml"))?.[1]);
