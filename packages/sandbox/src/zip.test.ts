@@ -1206,16 +1206,22 @@ describe("AC-35: bytes behind the packed data of an entry", () => {
     }
   });
 
-  test("AC-35: a signature in left out data that is not deflate, or stops too early, is rejected", async () => {
-    const cut = deflateRawSync(single, { level: 0 }).subarray(0, -1);
-    const broken = Buffer.concat([Buffer.from([0xff]), file]);
-    for (const [, entry] of unread.filter(([, { name }]) => name !== "a.png")) {
-      for (const data of [cut, broken]) await rejectFirst([{ ...entry, data }], "zip_inconsistent");
-    }
-    // The NUL comes out of the inflater before the damage does.
-    const damaged = storedThenDeflated(png(150_000), Buffer.alloc(0)).subarray(0, -2);
-    const data = Buffer.concat([damaged, Buffer.from([0xff]), file]);
-    await rejectFirst([{ name: "a.png", content: png(150_000), data }], "zip_inconsistent");
+  const cut = deflateRawSync(single, { level: 0 }).subarray(0, -1);
+  const broken = Buffer.concat([Buffer.from([0xff]), file]);
+  // The NUL comes out of the inflater before the damage does.
+  const damaged = storedThenDeflated(png(150_000), Buffer.alloc(0)).subarray(0, -2);
+  test.each<[string, string, ZipEntry]>([
+    ...skipped.flatMap(([kind, entry]): [string, string, ZipEntry][] => [
+      [kind, "stops too early", { ...entry, data: cut }],
+      [kind, "is not deflate", { ...entry, data: broken }],
+    ]),
+    [
+      "a binary file over 64 KB",
+      "is not deflate to its end",
+      { name: "a.png", content: png(150_000), data: Buffer.concat([damaged, Buffer.from([0xff]), file]) },
+    ],
+  ])("AC-35: a signature in the data of %s that %s is rejected", async (_kind, _problem, entry) => {
+    await rejectFirst([entry], "zip_inconsistent");
   });
 
   test.each<[string, Partial<ZipEntry>, Code]>([
