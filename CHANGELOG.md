@@ -56,6 +56,7 @@
 - **runner:** never replace the input zip with the result
 - **sandbox:** check every zip entry and the bytes no entry owns
 - **sandbox:** check where the packed data of a zip entry ends
+- **sandbox:** compare a Unicode path field of every version
 - **sandbox:** compare every size a local header holds
 - **sandbox:** compare the Unicode path field of a zip entry
 - **sandbox:** list files and gaps in a fixed order
