@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "jobId": "00000000-0000-4000-8000-000000000023",
+  "tier": "basic",
+  "stage": "deep",
+  "inputKey": "inputs/sample.zip",
+  "outputKey": "outputs/sample.json",
+  "budget": {
+    "maxMinutes": 10
+  },
+  "limits": {
+    "maxFiles": 1.5
+  },
+  "projectLabel": "🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂"
+}

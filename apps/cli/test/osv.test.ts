@@ -102,6 +102,8 @@ describe.skipIf(skipGitleaks || skipOsv)("with both tools", () => {
         confidence: "high",
         titleTh: "แพ็กเกจ yant-fixture-cvss@1.0.0 มีช่องโหว่ที่รู้จัก 1 รายการ",
         impactTh: "ผู้โจมตีอาจใช้ช่องโหว่ที่เปิดเผยแล้วในแพ็กเกจนี้โจมตีระบบได้ ควรอัปเกรดเป็น 1.2.0 ขึ้นไป",
+        genericTitleTh: "แพ็กเกจหนึ่งตัวมีช่องโหว่ที่รู้จัก 1 รายการ",
+        genericImpactTh: "ผู้โจมตีอาจใช้ช่องโหว่ที่เปิดเผยแล้วโจมตีระบบได้",
         package: {
           ecosystem: "npm",
           name: CRITICAL,

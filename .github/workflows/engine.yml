@@ -8,6 +8,7 @@ on:
       - ".githooks/**"
       - ".github/workflows/engine.yml"
       - ".github/workflows/nightly.yml"
+      - ".github/workflows/release.yml"
       - "apps/cli/**"
       - "apps/runner/**"
       - "biome.json"

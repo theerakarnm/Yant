@@ -1,14 +1,17 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { ScannerAdapter } from "@yant/core";
+import { writeZip } from "../../../apps/cli/test/zip-writer.ts";
 import { auditDirectory } from "./audit-directory.ts";
 import { runCommand } from "./command.ts";
 import { resolveDataRoot } from "./data-root.ts";
+import { InputError } from "./input-error.ts";
 import { readScannerData } from "./scanner-data.ts";
-import { InputError, prepareWorkspace } from "./workspace.ts";
+import { writeNewFile } from "./source-copy.ts";
+import { prepareWorkspace } from "./workspace.ts";
 
 const hostTemp = process.env.TMPDIR;
 let temp: string;
@@ -85,6 +88,31 @@ describe("prepareWorkspace", () => {
     ]);
   });
 
+  test("leaves the metadata of macOS out at any depth, without a note", async () => {
+    const clean = await prepareWorkspace(await makeRepo({ "a.ts": "a", "web/b.ts": "b" }));
+    clean.cleanUp();
+    const files = { "a.ts": "a", ".DS_Store": "1", "web/b.ts": "b", "web/.DS_Store": "2" };
+    const metadata = { "__MACOSX/._a.ts": "3", "web/__MACOSX/dist/x.ts": "4" };
+    const workspace = await prepareWorkspace(await makeRepo({ ...files, ...metadata }));
+    workspace.cleanUp();
+    expect(workspace.files).toEqual(["a.ts", "web/b.ts"]);
+    expect(workspace.omittedFiles).toEqual([]);
+    expect(workspace.coverageNote).toBeUndefined();
+    expect(workspace.contentHash).toBe(clean.contentHash);
+  });
+
+  test("lists files, files left out and reasons in a fixed order", async () => {
+    const files = { "b.ts": "b", "a/z.ts": "z", "a-b.ts": "x", "B.ts-": "B", "a/a.ts": "a" };
+    const left = { "z.png": "\0", "y.txt": "x".repeat(2000), "a/y.txt": "x".repeat(2000) };
+    const repo = await makeRepo({ ...files, ...left });
+    await symlink("missing", join(repo, "a.link"));
+    const workspace = await prepareWorkspace(repo, { maxFileBytes: 1024 });
+    workspace.cleanUp();
+    expect(workspace.files).toEqual(["B.ts-", "a-b.ts", "a/a.ts", "a/z.ts", "b.ts"]);
+    expect(workspace.omittedFiles).toEqual(["a.link", "a/y.txt", "y.txt", "z.png"]);
+    expect(workspace.coverageNote).toBe("Not scanned: 1 binary; 2 over 1024 bytes; 1 links or special files.");
+  });
+
   test("a copy with nothing left out names nothing", async () => {
     const workspace = await prepareWorkspace(await makeRepo({ "a.ts": "a", ".git/config": "", "dist/a.js": "" }));
     await workspace.cleanUp();
@@ -109,6 +137,72 @@ describe("prepareWorkspace", () => {
     for (const input of [join(temp, "missing"), file, await makeRepo({}), await makeRepo({ "dist/a.js": "1" })]) {
       await expect(prepareWorkspace(input)).rejects.toBeInstanceOf(InputError);
     }
+    expect(readdirSync(tmpdir())).toEqual([]);
+  });
+});
+
+describe("prepareWorkspace limits and errors", () => {
+  test.each([
+    ["too many files", { maxFiles: 2 }, "input_too_many_files", { name: "maxFiles", max: 2 }],
+    ["too many bytes", { maxTotalBytes: 5 }, "input_too_large", { name: "maxTotalBytes", max: 5 }],
+  ])("a directory with %s is rejected with a code", async (_name, limits, code, limit) => {
+    const repo = await makeRepo({ "a.ts": "aa", "b/b.ts": "bb", "c.ts": "cc", "node_modules/d.js": "dd" });
+    await expect(prepareWorkspace(repo, limits)).rejects.toMatchObject({ name: "RejectedInputError", code, limit });
+    expect(readdirSync(tmpdir())).toEqual([]);
+    const highEnough = Object.fromEntries(Object.entries(limits).map(([name, max]) => [name, max + 1]));
+    const { files, totalBytes, cleanUp } = await prepareWorkspace(repo, highEnough);
+    cleanUp();
+    expect({ files, totalBytes }).toEqual({ files: ["a.ts", "b/b.ts", "c.ts"], totalBytes: 6 });
+  });
+
+  test("files that are left out do not count against the total size", async () => {
+    const repo = await makeRepo({ "a.ts": "aa", "big.txt": "x".repeat(50), "a.png": "\0".repeat(20) });
+    const { totalBytes, cleanUp } = await prepareWorkspace(repo, { maxTotalBytes: 2, maxFileBytes: 20 });
+    cleanUp();
+    expect(totalBytes).toBe(2);
+  });
+
+  test.each([
+    ["nothing", {}],
+    ["only excluded folders", { "dist/a.js": "1", ".DS_Store": "1" }],
+    ["only a binary file", { "a.png": "\0" }],
+  ])("a directory with %s is rejected, because there is nothing to scan", async (_name, files) => {
+    await expect(prepareWorkspace(await makeRepo(files))).rejects.toMatchObject({ code: "input_no_files" });
+  });
+
+  test("writes private files, and only those that are scanned", async () => {
+    const written: string[] = [];
+    const repo = await makeRepo({ "a/b.sh": "b", "a.png": "\0", "dist/a.js": "1" });
+    await chmod(join(repo, "a/b.sh"), 0o777);
+    const workspace = await prepareWorkspace(
+      repo,
+      {},
+      {
+        writeFile: (path, content) => {
+          written.push(path);
+          writeNewFile(path, content);
+        },
+      },
+    );
+    const mode = (path: string) => (statSync(join(workspace.sourceRoot, path)).mode & 0o7777).toString(8);
+    expect([mode("a"), mode("a/b.sh")]).toEqual(["700", "600"]);
+    expect(written).toEqual([join(workspace.sourceRoot, "a/b.sh")]);
+    expect(readdirSync(workspace.sourceRoot)).toEqual(["a"]);
+    workspace.cleanUp();
+  });
+
+  test.each([
+    ["EEXIST", InputError, "names that this machine cannot keep apart"],
+    ["ENOSPC", Error, "cannot write to the temp folder (ENOSPC)"],
+  ])("a write that fails with %s does not name the file", async (code, type, message) => {
+    const repo = await makeRepo({ "marker.ts": "a" });
+    const writeFile = (path: string) => {
+      throw Object.assign(new Error(`${code}: open '${path}'`), { code, path });
+    };
+    const error = await prepareWorkspace(repo, {}, { writeFile }).catch((reason) => reason);
+    expect(error).toBeInstanceOf(type);
+    expect(error.message).toContain(message);
+    expect(Bun.inspect(error)).not.toContain("marker");
     expect(readdirSync(tmpdir())).toEqual([]);
   });
 });
@@ -315,7 +409,15 @@ describe("auditDirectory", () => {
       exitCodes: { 0: { read: true } },
     }),
     toSarif: (output) => JSON.parse(output.report),
-    describe: () => ({ category: "security", severity: "low", confidence: "high", titleTh: "ก", impactTh: "ข" }),
+    describe: () => ({
+      category: "security",
+      severity: "low",
+      confidence: "high",
+      titleTh: "ก",
+      impactTh: "ข",
+      genericTitleTh: "ก",
+      genericImpactTh: "ข",
+    }),
   });
   const audit = async (dataRoot: string, adapter = tool()) =>
     auditDirectory(await makeRepo({ "a.ts": "a" }), {
@@ -338,6 +440,21 @@ describe("auditDirectory", () => {
     const { stages, findings } = await audit(await makeData());
     expect(stages[0]).toMatchObject({ status: "ok", dataPublishedAt: "2026-01-02T03:04:05Z" });
     expect(findings).toHaveLength(1);
+  });
+
+  test.each([
+    ["the budget of the job", { maxMinutes: 1 / 60_000_000 }],
+    ["its own limit", { maxMinutes: 5, maxExtractSeconds: 0.001 }],
+  ])("AC-4: unpacking stops at %s when that is shorter", async (_name, limits) => {
+    const zip = join(temp, "slow.zip");
+    await writeFile(zip, writeZip(Array.from({ length: 5000 }, (_, index) => ({ name: `${index}.ts` }))));
+    const options = { jobId: crypto.randomUUID(), tier: "basic", adapters: [], dataRoot: temp, log: () => {} } as const;
+    await expect(auditDirectory(zip, { ...options, ...limits })).rejects.toMatchObject({
+      code: "input_timeout",
+      message: "The files could not be unpacked within 0.001 seconds.",
+      limit: { name: "maxExtractSeconds", max: 0.001 },
+    });
+    expect(readdirSync(tmpdir())).toEqual([]);
   });
 
   test("a data root that does not exist fails the stage and not the audit", async () => {

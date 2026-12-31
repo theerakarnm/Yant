@@ -48,7 +48,6 @@ describe("rejects with exit code 2 and writes nothing", () => {
     ["an absolute input key", { inputKey: "/etc" }, "inputKey"],
     ["an input key through a link", { inputKey: "escape" }, "inputKey points outside"],
     ["a missing input", { inputKey: "nothing" }, "inputKey does not exist"],
-    ["an input that is a file", { inputKey: "manifest.json" }, "not a readable directory"],
     ["an output key with ..", { outputKey: "../result.json" }, "outputKey"],
     ["an absolute output key", { outputKey: "/tmp/result.json" }, "outputKey"],
     ["an output key through a link", { outputKey: "escape/new/result.json" }, "outputKey points outside"],
@@ -60,11 +59,16 @@ describe("rejects with exit code 2 and writes nothing", () => {
     ["another stage", { stage: "deep" }, 'only tier "basic"'],
     ["an unknown schema version", { schemaVersion: 2 }, "schemaVersion"],
     ["a credential", { apiKey: secretValue }, "unrecognized_keys"],
+    ["AC-31: a label with a control character", { projectLabel: `a\n${secretValue}` }, "projectLabel: invalid_format"],
+    ["AC-31: a label that reverses text", { projectLabel: `a\u202e${secretValue}` }, "projectLabel: invalid_format"],
+    ["AC-31: a label with a line separator", { projectLabel: `a\u2028${secretValue}` }, "projectLabel: invalid_format"],
+    ["AC-31: a label of only white space", { projectLabel: " \u3000" }, "projectLabel: invalid_format"],
   ])("%s", async (_name, patch, message) => {
     const { store, manifestPath } = makeStore("clean", "", patch);
     symlinkSync(temp, join(store, "escape"));
     symlinkSync(join(temp, "no-such-folder"), join(store, "broken"));
     mkdirSync(join(store, "folder"));
+    writeFileSync(join(store, "result.json"), "older");
     const before = snapshot(store);
     const { exitCode, stdout, stderr } = await runRunner([manifestPath, "--store", store]);
     expect({ exitCode, stdout }).toEqual({ exitCode: 2, stdout: "" });

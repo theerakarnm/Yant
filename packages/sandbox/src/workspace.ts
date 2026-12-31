@@ -1,33 +1,21 @@
-import { createHash } from "node:crypto";
-import { constants } from "node:fs";
-import { mkdir, mkdtemp, open, readdir, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { dirname, extname, join, relative, resolve } from "node:path";
+import { constants, mkdirSync } from "node:fs";
+import { open, readdir, readFile, realpath, stat } from "node:fs/promises";
+import { dirname, join, relative, resolve } from "node:path";
 import type { Workspace } from "@yant/core";
+import { InputError, RejectedInputError } from "./input-error.ts";
+import { type IntakeLimits, resolveLimits } from "./limits.ts";
+import { EXCLUDED_FILES, EXCLUDED_FOLDERS, type SkipReason, SourceCopy, type WriteFile } from "./source-copy.ts";
+import { createTempFolder } from "./temp-folder.ts";
+import { isCaseSensitive, unpackZip, type ZipPorts } from "./zip.ts";
 
-const MB = 1024 * 1024;
-export const DEFAULT_MAX_FILE_BYTES = 5 * MB;
-/** Limits for the whole copy, so scanning a home folder by mistake cannot fill the disk. */
-const MAX_TOTAL_BYTES = 500 * MB;
-const MAX_FILES = 100_000;
-
-const EXCLUDED_FOLDERS = new Set([".git", "node_modules", ".next", "dist"]);
-const BINARY_EXTENSIONS = new Set(
-  (
-    ".png .jpg .jpeg .gif .webp .avif .ico .bmp .tiff .psd .woff .woff2 .ttf .otf .eot .mp3 .mp4 .mov .avi .webm .wav " +
-    ".ogg .flac .pdf .zip .gz .tgz .tar .bz2 .xz .7z .rar .jar .wasm .exe .dll .so .dylib .o .a .class .pyc .node"
-  ).split(" "),
-);
-
-/** The caller's input cannot be scanned. The message is safe to show. */
-export class InputError extends Error {
-  override name = "InputError";
-}
-
-export interface PrepareOptions {
-  maxFileBytes?: number;
+export interface PrepareOptions extends Partial<IntakeLimits> {
   /** A file to leave out, used for an output file that sits inside the scanned directory. */
   ignoreFile?: string;
+}
+
+/** What tests replace. */
+export interface PreparePorts extends ZipPorts {
+  writeFile: WriteFile;
 }
 
 export interface PreparedWorkspace extends Workspace {
@@ -35,89 +23,61 @@ export interface PreparedWorkspace extends Workspace {
   root: string;
   /** Working directory for tools. It contains only the copy, in `sourceDir`. */
   toolDir: string;
-  cleanUp(): Promise<void>;
+  /** Must run when the audit ends. Until then a signal removes the folder too. */
+  cleanUp(): void;
 }
 
-type SkipReason = "binary" | "too-large" | "link" | "unreadable";
-type Skip = (reason: SkipReason, file?: string) => void;
-
-/** Copies a directory to a temp folder. The original is only read, and nothing in it is executed or followed. */
-export async function prepareWorkspace(directory: string, options: PrepareOptions = {}): Promise<PreparedWorkspace> {
-  const maxFileBytes = options.maxFileBytes ?? DEFAULT_MAX_FILE_BYTES;
-  const input = await resolveDirectory(directory);
+/**
+ * Copies a directory or unpacks a zip file into a temp folder. The original is only read, and nothing in it is executed
+ * or followed.
+ */
+export async function prepareWorkspace(
+  path: string,
+  options: PrepareOptions = {},
+  ports: Partial<PreparePorts> = {},
+): Promise<PreparedWorkspace> {
+  const limits = resolveLimits(options);
+  const input = await resolveInput(path);
   const ignoreFile = options.ignoreFile === undefined ? undefined : await resolveOutput(options.ignoreFile);
-  const root = await realpath(await mkdtemp(join(tmpdir(), "yant-")));
-  const cleanUp = () => rm(root, { recursive: true, force: true });
+  const { path: root, remove: cleanUp } = createTempFolder();
   try {
     const toolDir = join(root, "scan");
     // A fixed, neutral name: gitleaks skips folders called node_modules or env by itself.
     const sourceDir = "source";
-    const copyDir = join(toolDir, sourceDir);
+    const sourceRoot = join(toolDir, sourceDir);
     const reportDir = join(root, "reports");
-    await mkdir(copyDir, { recursive: true });
-    await mkdir(reportDir);
+    mkdirSync(sourceRoot, { recursive: true });
+    mkdirSync(reportDir);
 
-    const skipped = new Map<SkipReason, number>();
-    const omittedFiles: string[] = [];
-    const skip: Skip = (reason, file) => {
-      skipped.set(reason, (skipped.get(reason) ?? 0) + 1);
-      if (file !== undefined) omittedFiles.push(file);
-    };
-    const excluded = new Set<string>();
-    const hashes: [path: string, sha256: string][] = [];
-    let totalBytes = 0;
-
-    // The list is complete before the first copy, so a temp folder inside the input is never copied into itself.
-    for (const path of await listFiles(input, skip, excluded)) {
-      const source = join(input, path);
-      if (source === ignoreFile) continue;
-      const content = await readRegularFile(source, maxFileBytes);
-      if (typeof content === "string") {
-        skip(content, path);
-        continue;
-      }
-      if (isBinary(path, content)) {
-        skip("binary", path);
-        continue;
-      }
-      totalBytes += content.length;
-      if (totalBytes > MAX_TOTAL_BYTES)
-        throw new InputError(`the directory holds more than ${MAX_TOTAL_BYTES / MB} MB`);
-      await mkdir(dirname(join(copyDir, path)), { recursive: true });
-      await writeFile(join(copyDir, path), content, { mode: 0o600 });
-      hashes.push([path, createHash("sha256").update(content).digest("hex")]);
-    }
-    if (hashes.length === 0) throw new InputError("the directory has no files to scan");
-
-    const coverageNote = describeGaps(skipped, excluded, maxFileBytes);
+    const copy = new SourceCopy(sourceRoot, input.isDirectory ? "directory" : "zip", limits, ports.writeFile);
+    if (input.isDirectory) await copyDirectory(input.path, ignoreFile, limits, copy);
+    else await unpackZip(input.path, root, limits, copy, { now: Date.now, isCaseSensitive, ...ports });
     return {
       root,
       toolDir,
       sourceDir,
-      sourceRoot: copyDir,
+      sourceRoot,
       reportDir,
-      contentHash: hashContent(hashes),
-      files: hashes.map(([path]) => path),
-      omittedFiles,
-      totalBytes,
-      ...(coverageNote === undefined ? {} : { coverageNote }),
-      readText: (path) => readFile(join(copyDir, path), "utf8"),
+      ...copy.finish(),
+      readText: (path) => readFile(join(sourceRoot, path), "utf8"),
       cleanUp,
     };
   } catch (error) {
-    await cleanUp();
+    cleanUp();
     throw error;
   }
 }
 
-async function resolveDirectory(directory: string): Promise<string> {
+/** The file system decides what the input is. Its name says nothing, so it plays no part. */
+async function resolveInput(input: string): Promise<{ path: string; isDirectory: boolean }> {
   try {
-    const path = await realpath(directory);
-    if ((await stat(path)).isDirectory()) return path;
+    const path = await realpath(input);
+    const info = await stat(path);
+    if (info.isDirectory() || info.isFile()) return { path, isDirectory: info.isDirectory() };
   } catch {
-    // Reported below together with "exists but is not a directory".
+    // Reported below together with an input that is something else, such as a pipe.
   }
-  throw new InputError(`not a readable directory: ${directory}`);
+  throw new InputError(`not a readable directory or zip file: ${input}`);
 }
 
 /** The file itself may not exist yet, so only its folder is resolved. */
@@ -127,7 +87,25 @@ async function resolveOutput(file: string): Promise<string> {
   return join(folder, relative(dirname(path), path));
 }
 
-async function listFiles(root: string, skip: Skip, excluded: Set<string>): Promise<string[]> {
+async function copyDirectory(
+  root: string,
+  ignoreFile: string | undefined,
+  limits: IntakeLimits,
+  copy: SourceCopy,
+): Promise<void> {
+  // The list is complete before the first copy, so a temp folder inside the input is never copied into itself.
+  const files = await listFiles(root, limits.maxFiles, copy);
+  // Sorted, because the order of a folder differs between file systems.
+  for (const path of files.sort()) {
+    const source = join(root, path);
+    if (source === ignoreFile) continue;
+    const content = await readRegularFile(source, limits.maxFileBytes);
+    if (typeof content === "string") copy.skip(content, path);
+    else copy.add(path, content);
+  }
+}
+
+async function listFiles(root: string, maxFiles: number, copy: SourceCopy): Promise<string[]> {
   const files: string[] = [];
   const folders = [""];
   for (let folder = folders.pop(); folder !== undefined; folder = folders.pop()) {
@@ -136,22 +114,22 @@ async function listFiles(root: string, skip: Skip, excluded: Set<string>): Promi
       entries = await readFolder(join(root, folder));
     } catch {
       if (folder === "") throw new InputError("the directory cannot be read");
-      skip("unreadable"); // Nobody knows what the folder holds, so there is no file to name.
+      copy.skip("unreadable"); // Nobody knows what the folder holds, so there is no file to name.
       continue;
     }
     for (const entry of entries) {
       const path = folder === "" ? entry.name : `${folder}/${entry.name}`;
       if (entry.isDirectory()) {
-        if (EXCLUDED_FOLDERS.has(entry.name)) excluded.add(entry.name);
+        if (EXCLUDED_FOLDERS.has(entry.name)) copy.excludeFolder(entry.name);
         else folders.push(path);
       } else if (entry.isFile()) {
-        // In a git worktree or submodule .git is a file.
-        if (entry.name !== ".git") files.push(path);
+        if (!EXCLUDED_FILES.has(entry.name)) files.push(path);
       } else {
-        skip("link", path); // Also sockets and named pipes: reading a pipe would hang.
+        copy.skip("link", path); // Also sockets and named pipes: reading a pipe would hang.
       }
     }
-    if (files.length > MAX_FILES) throw new InputError(`the directory holds more than ${MAX_FILES} files`);
+    if (files.length > maxFiles)
+      throw new RejectedInputError("input_too_many_files", { name: "maxFiles", max: maxFiles });
   }
   return files;
 }
@@ -172,31 +150,4 @@ async function readRegularFile(path: string, maxBytes: number): Promise<Buffer |
   } finally {
     await file?.close();
   }
-}
-
-/**
- * Needs both a binary extension and a NUL byte. A NUL byte alone would let one odd comment hide a source file,
- * and an extension alone would hide any text file that is renamed to .png.
- */
-function isBinary(path: string, content: Buffer): boolean {
-  return BINARY_EXTENSIONS.has(extname(path).toLowerCase()) && content.subarray(0, 8000).includes(0);
-}
-
-/** Same files, same hash: names are NFC because macOS and Linux may store them differently, and sorting ignores locale. */
-function hashContent(files: readonly [path: string, sha256: string][]): string {
-  const lines = files.map(([path, sha256]) => `${path.normalize("NFC")}\0${sha256}\0`).sort();
-  return createHash("sha256").update(lines.join("")).digest("hex");
-}
-
-function describeGaps(skipped: Map<SkipReason, number>, excluded: Set<string>, maxFileBytes: number) {
-  const labels: Record<SkipReason, string> = {
-    binary: "binary",
-    "too-large": `over ${maxFileBytes / MB} MB`,
-    link: "links or special files",
-    unreadable: "unreadable",
-  };
-  const parts = [...skipped].map(([reason, count]) => `${count} ${labels[reason]}`);
-  const folders = [...excluded].filter((name) => name !== ".git").sort();
-  if (folders.length > 0) parts.push(`folders named ${folders.join(", ")}`);
-  return parts.length === 0 ? undefined : `Not scanned: ${parts.join("; ")}.`;
 }

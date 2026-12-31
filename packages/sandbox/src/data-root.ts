@@ -1,5 +1,5 @@
 import { isAbsolute, join } from "node:path";
-import { InputError } from "./workspace.ts";
+import { InputError } from "./input-error.ts";
 
 export interface DataRootInput {
   env: Readonly<Record<string, string | undefined>>;

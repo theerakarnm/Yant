@@ -1,6 +1,6 @@
 {
   "name": "@yant/sandbox",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": true,
   "type": "module",
   "exports": {
@@ -9,6 +9,10 @@
   "dependencies": {
     "@yant/contracts": "workspace:*",
     "@yant/core": "workspace:*",
+    "yauzl": "3.4.0",
     "zod": "^4.3.6"
+  },
+  "devDependencies": {
+    "@types/yauzl": "3.4.0"
   }
 }
