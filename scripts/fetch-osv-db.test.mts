@@ -199,6 +199,39 @@ test("the script exits with an error when the download fails, and keeps the old 
   expect(files()).toEqual(OLD);
 });
 
+// A signal skips "finally", so only a real process shows what an interrupted download leaves behind.
+test.each(["SIGINT", "SIGTERM", "SIGHUP"] as const)("removes the partial file after %s", async (signal) => {
+  installOld();
+  const half = { ...answer(zip64), body: zip64.subarray(0, 120) };
+  const server = createServer((socket) => {
+    socket.on("error", () => {});
+    // The connection stays open, so the download is still running when the signal arrives.
+    socket.once("data", () => {
+      const headers = Object.entries(half.headers).map(([name, value]) => `${name}: ${value}\r\n`);
+      socket.write(`HTTP/1.1 ${half.status}\r\n${headers.join("")}\r\n`);
+      socket.write(half.body);
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address() as AddressInfo;
+  const options = { url: `http://127.0.0.1:${port}/all.zip`, dataRoot, minBytes: 1 };
+  const code = `import { fetchOsvDb } from ${JSON.stringify(script)}; await fetchOsvDb(${JSON.stringify(options)});`;
+  const child = Bun.spawn([process.execPath, "--config=/dev/null", "--no-env-file", "-e", code], {
+    cwd: temp,
+    stderr: "ignore",
+  });
+  try {
+    while (child.exitCode === null && !Object.keys(files()).some((name) => name.includes(".download-")))
+      await Bun.sleep(10);
+    child.kill(signal);
+    await child.exited;
+  } finally {
+    child.kill("SIGKILL");
+    server.close();
+  }
+  expect(files()).toEqual(OLD);
+});
+
 test.each([
   ["missing", undefined],
   ["empty", ""],
